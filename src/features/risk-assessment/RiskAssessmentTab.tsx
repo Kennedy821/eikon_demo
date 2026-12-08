@@ -14,6 +14,7 @@ import { useRiskAssessment, type RiskResult } from "@/hooks/useRiskAssessment";
 import { usePublishPageContext } from "@/hooks/usePageContext";
 import { useSupportedAreas } from "@/hooks/useSupportedAreas";
 import { useAreaCells } from "@/hooks/useAreaCells";
+import AreaCellCount from "@/components/AreaCellCount";
 
 import { cellExtent } from "@/lib/geo/cellExtent";
 import { classifyRiskScores, riskScoreToColor } from "@/lib/geo/risk";
@@ -458,21 +459,9 @@ export function RiskAssessmentTab() {
               </div>
             )}
 
-            {isAreaMode && areaName && areaCells.isPending && (
-              <p className="text-xs text-eikon-muted">Looking up that area…</p>
-            )}
-            {isAreaMode && areaCells.error && (
-              <p className="text-xs text-red-600">
-                {areaCells.error instanceof Error
-                  ? areaCells.error.message
-                  : "Couldn't look up that area."}
-              </p>
-            )}
             {/* A named area is measured in cells alone: its outline stayed on
                 the backend, so there is no km² to report with them. */}
-            {isAreaMode && cells.length > 0 && (
-              <p className="text-xs text-green-700">{cells.length.toLocaleString()} cells</p>
-            )}
+            {isAreaMode && <AreaCellCount country={country} area={areaName} />}
             {!isAreaMode && features.length > 0 && (
               <p className="text-xs text-green-700">
                 {areaKm2.toFixed(1)} km² · {cells.length.toLocaleString()} cells

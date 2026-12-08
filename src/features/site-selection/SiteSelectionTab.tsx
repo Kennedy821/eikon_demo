@@ -17,6 +17,7 @@ import {
 import { usePublishPageContext } from "@/hooks/usePageContext";
 import { useSupportedAreas } from "@/hooks/useSupportedAreas";
 import { useAreaCells } from "@/hooks/useAreaCells";
+import AreaCellCount from "@/components/AreaCellCount";
 
 import {
   CATCHMENT_KRING_OPTIONS,
@@ -467,21 +468,7 @@ export function SiteSelectionTab() {
                     ))}
                   </select>
                 </label>
-                {areaName && areaLookup.isPending && (
-                  <p className="text-xs text-eikon-muted">Looking up that area…</p>
-                )}
-                {areaLookup.error && (
-                  <p className="text-xs text-red-600">
-                    {areaLookup.error instanceof Error
-                      ? areaLookup.error.message
-                      : "Couldn't look up that area."}
-                  </p>
-                )}
-                {areaCells.length > 0 && (
-                  <p className="text-xs text-green-700">
-                    {areaCells.length.toLocaleString()} cells
-                  </p>
-                )}
+                <AreaCellCount country={country} area={areaName} />
               </div>
             )}
 

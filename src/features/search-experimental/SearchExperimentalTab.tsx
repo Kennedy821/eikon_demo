@@ -11,6 +11,7 @@ import type { SearchResult } from "@/lib/types";
 import { Envelope } from "@/components/layout/Envelope";
 import { useCollapseOnResult } from "@/hooks/useCollapseOnResult";
 import { useSupportedAreas } from "@/hooks/useSupportedAreas";
+import AreaCellCount from "@/components/AreaCellCount";
 
 import {
   COUNTRIES as SHARED_COUNTRIES,
@@ -314,20 +315,23 @@ export function SearchExperimentalTab() {
             </label>
 
             {resolutionMode === "area" && (
-              <label className="block text-sm">
-                <span className="mb-1 block text-eikon-muted">Area</span>
-                <select
-                  value={borough}
-                  onChange={(e) => setBorough(e.target.value)}
-                  disabled={areas.isPending}
-                  className="w-full rounded border px-2 py-1.5"
-                >
-                  <option value="">Choose an area</option>
-                  {(areas.data?.areas ?? []).map((a) => (
-                    <option key={a}>{a}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="space-y-2">
+                <label className="block text-sm">
+                  <span className="mb-1 block text-eikon-muted">Area</span>
+                  <select
+                    value={borough}
+                    onChange={(e) => setBorough(e.target.value)}
+                    disabled={areas.isPending}
+                    className="w-full rounded border px-2 py-1.5"
+                  >
+                    <option value="">Choose an area</option>
+                    {(areas.data?.areas ?? []).map((a) => (
+                      <option key={a}>{a}</option>
+                    ))}
+                  </select>
+                </label>
+                <AreaCellCount country={country} area={borough} />
+              </div>
             )}
 
             {isMapSelection && (
