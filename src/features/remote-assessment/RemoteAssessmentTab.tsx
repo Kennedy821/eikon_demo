@@ -18,9 +18,9 @@ import {
   GeoJsonAoiError,
   type AoiFeature,
 } from "@/lib/geojsonAoi";
-import UK_AREAS from "@/content/uk_areas.json";
 import { Envelope } from "@/components/layout/Envelope";
 import { useCollapseOnResult } from "@/hooks/useCollapseOnResult";
+import { useSupportedAreas } from "@/hooks/useSupportedAreas";
 import {
   COUNTRIES as SHARED_COUNTRIES,
   countriesByRegion,
@@ -39,31 +39,31 @@ const PolygonDrawMap = dynamic(() => import("@/components/map/PolygonDrawMap"), 
   loading: () => <div className="h-[380px] w-full animate-pulse rounded-lg bg-eikon-panel" />,
 });
 
-const AREA_MODE = "UK - area";
+const AREA_MODE = "Area";
 const MAP_MODE = "Map selection";
 const UPLOAD_MODE = "GeoJSON upload";
 const AOI_MODES = [AREA_MODE, MAP_MODE, UPLOAD_MODE];
 
 /**
- * The country only moves the drawing map to the right part of the world — the
- * submit route resolves the country from the AOI's own geometry and holds no
- * list of its own, so what is offered here changes where you start drawing and
- * nothing else. An AOI could always be placed over any of these by panning;
- * the dropdown just saves the panning.
+ * For a drawn or uploaded AOI the country only moves the drawing map to the
+ * right part of the world — the submit route resolves the country from the
+ * geometry itself and holds no list of its own, so what is offered here
+ * changes where you start drawing and nothing else. An AOI could always be
+ * placed over any of these by panning; the dropdown just saves the panning.
  *
  * It follows that listing a country here is not a claim the inspection works
  * there. The backend is the authority on which countries it holds reference
  * data for, and it answers that when the AOI is sent.
  *
- * The one country-specific behaviour is the named-area mode: `UK_AREAS` is a
- * list of UK areas, so that mode is offered for the UK alone.
+ * The named-area mode is the exception: there the country decides which names
+ * are offered, and it is sent with the run. Which countries have areas is the
+ * backend's answer too — see useSupportedAreas — rather than a list here.
  */
-const AREA_MODE_COUNTRY: CountryValue = "uk";
-
 const COUNTRY_GROUPS = countriesByRegion(SHARED_COUNTRIES);
 
-function aoiModesFor(country: CountryValue): string[] {
-  return country === AREA_MODE_COUNTRY ? AOI_MODES : AOI_MODES.filter((m) => m !== AREA_MODE);
+/** By-area appears once the backend has confirmed areas for the country. */
+function aoiModesFor(hasAreas: boolean): string[] {
+  return hasAreas ? AOI_MODES : AOI_MODES.filter((m) => m !== AREA_MODE);
 }
 // Object classes live in src/lib/remoteInspection.ts so the Admin Tools cost
 // calculator and this tab can never drift apart.
@@ -104,7 +104,7 @@ function formatDuration(seconds: number) {
 export function RemoteAssessmentTab() {
   const [country, setCountry] = useState<CountryValue>("uk");
   const [aoiMode, setAoiMode] = useState(AREA_MODE);
-  const [areaName, setAreaName] = useState((UK_AREAS as string[])[0] ?? "");
+  const [areaName, setAreaName] = useState("");
   const [aoi, setAoi] = useState<Feature<Polygon> | null>(null);
   // The uploaded files are kept so the id column can be changed without
   // re-uploading; features are re-derived whenever that choice changes.
@@ -136,11 +136,21 @@ export function RemoteAssessmentTab() {
   function onCountryChange(next: CountryValue) {
     setCountry(next);
     setAoi(null);
-    if (!aoiModesFor(next).includes(aoiMode)) setAoiMode(MAP_MODE);
+    // Area names are per-country, so the old choice means nothing here.
+    setAreaName("");
   }
+
+  const areas = useSupportedAreas(country);
+  const hasAreas = !!areas.data?.supported;
+  const aoiModes = aoiModesFor(hasAreas);
 
   const isMapMode = aoiMode === MAP_MODE;
   const isUploadMode = aoiMode === UPLOAD_MODE;
+  const isAreaMode = aoiMode === AREA_MODE;
+  // A country with no areas must not leave the form on a source it cannot run.
+  useEffect(() => {
+    if (isAreaMode && areas.data && !areas.data.supported) setAoiMode(MAP_MODE);
+  }, [isAreaMode, areas.data]);
   const aoiKm2 = useMemo(() => (aoi ? turfArea(aoi) / 1e6 : 0), [aoi]);
   // Each uploaded file is parsed and concatenated, the equivalent of
   // gp.read_file(...) per file followed by pd.concat.
@@ -198,7 +208,12 @@ export function RemoteAssessmentTab() {
     [uploadedBuffered],
   );
   const canSubmit =
-    !isRunning && (!isMapMode || !!aoi) && (!isUploadMode || uploaded.length > 0);
+    !isRunning &&
+    (!isMapMode || !!aoi) &&
+    (!isUploadMode || uploaded.length > 0) &&
+    // The field starts on no area rather than on whichever name sorts first,
+    // so a by-area run waits for a deliberate choice.
+    (!isAreaMode || !!areaName);
 
   // Fast only applies to a large batch of uploaded points. Every other route —
   // map selection, a named UK area, an upload of polygons or lines — keeps both
@@ -301,7 +316,8 @@ export function RemoteAssessmentTab() {
     submit({
       inspection,
       executionMode,
-      area: isMapMode || isUploadMode ? null : areaName,
+      area: isAreaMode ? areaName : null,
+      country,
       aoi: isMapMode ? aoi : null,
       uploaded: isUploadMode ? uploadedBuffered : null,
       bufferM: isUploadMode ? bufferM : 0,
@@ -389,21 +405,23 @@ export function RemoteAssessmentTab() {
                 onChange={(e) => setAoiMode(e.target.value)}
                 className="w-full rounded border px-2 py-1.5"
               >
-                {aoiModesFor(country).map((m) => (
+                {aoiModes.map((m) => (
                   <option key={m}>{m}</option>
                 ))}
               </select>
             </label>
 
-            {!isMapMode && !isUploadMode && (
+            {isAreaMode && (
               <label className="block text-sm">
                 <span className="mb-1 block text-eikon-muted">Area</span>
                 <select
                   value={areaName}
                   onChange={(e) => setAreaName(e.target.value)}
+                  disabled={areas.isPending}
                   className="w-full rounded border px-2 py-1.5"
                 >
-                  {(UK_AREAS as string[]).map((a) => (
+                  <option value="">Choose an area</option>
+                  {(areas.data?.areas ?? []).map((a) => (
                     <option key={a}>{a}</option>
                   ))}
                 </select>

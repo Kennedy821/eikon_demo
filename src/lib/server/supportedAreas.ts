@@ -4,8 +4,8 @@
  * /list_supported_areas is the authority on this, and the only authority.
  * src/content/uk_areas.json is a static copy of its UK answer and has already
  * drifted — 404 names against the backend's 406 — which is the argument for
- * asking rather than bundling. (The remote assessment tab still reads that
- * file; the search, risk assessment and site selection tabs ask here.)
+ * asking rather than bundling. Every routed tab asks here now; that file is
+ * read only by the orphaned src/features/search/ tab.
  *
  * Read live, not cached. These lists are re-cut on the backend — Italy went
  * from 8,091 names to 110, and Romania from 2,610 to 42, in a single

@@ -13,6 +13,7 @@ import {
   fireBlockingPost,
 } from "@/lib/server/remoteAssessmentJobs";
 import { countryForAoi } from "@/lib/server/aoiCountry";
+import { isSupportedArea } from "@/lib/server/supportedAreas";
 
 /**
  * POST /api/eikon/remote-assessment/submit
@@ -34,6 +35,14 @@ import { countryForAoi } from "@/lib/server/aoiCountry";
  * routes reject `area_list`, since an aoi_type of "standard" means the whole
  * country to them. Execution mode picks between fast and standard within
  * whichever pair is used.
+ *
+ * A named area now carries its `country` too, since the area lists are
+ * per-country and a name is only unique within one. It is added to the
+ * standard-coverage payload rather than switching pairs, which leaves a UK
+ * run byte-for-byte as it was if the field is ignored upstream. Whether
+ * these two endpoints read it is unconfirmed: unlike /list_supported_areas
+ * and /get_h3_cells_for_area, they cannot be probed, because the POST starts
+ * the job rather than validating and returning.
  */
 
 export async function POST(req: NextRequest) {
@@ -43,9 +52,10 @@ export async function POST(req: NextRequest) {
       inspection?: string;
       executionMode?: "fast" | "standard";
       area?: string | null;
+      country?: string;
       geodataframe?: unknown;
     };
-    const { apiKey, inspection, executionMode = "fast", area, geodataframe } = body;
+    const { apiKey, inspection, executionMode = "fast", area, country, geodataframe } = body;
 
     if (!apiKey || !inspection) {
       return NextResponse.json({ error: "apiKey and inspection are required" }, { status: 400 });
@@ -55,6 +65,29 @@ export async function POST(req: NextRequest) {
         { error: "Either an area name or a drawn polygon (geodataframe) is required" },
         { status: 400 },
       );
+    }
+    if (area && !geodataframe && !country) {
+      return NextResponse.json(
+        { error: "An area needs the country it belongs to." },
+        { status: 400 },
+      );
+    }
+    // Checked against the country's own list before the job is started, not
+    // after. These runs block for their whole life upstream, so an area name
+    // that was never going to be accepted is worth catching in the one free
+    // call it takes to rule out.
+    if (area && !geodataframe) {
+      const known = await isSupportedArea({
+        apiKey,
+        country: country!.toLowerCase(),
+        area,
+      });
+      if (!known) {
+        return NextResponse.json(
+          { error: `"${area}" isn't an area Eikon covers in that country.` },
+          { status: 400 },
+        );
+      }
     }
 
     const jobId = `job_${randomBytes(6).toString("hex")}`;
@@ -74,6 +107,7 @@ export async function POST(req: NextRequest) {
           aoi_type: "standard",
           inspection_list: inspection,
           area_list: area,
+          country: country!.toLowerCase(),
           job_id: jobId,
         };
 
@@ -82,8 +116,9 @@ export async function POST(req: NextRequest) {
       ? BACKEND.remoteVerificationStandard
       : BACKEND.remoteVerificationFast;
 
-    // Only a custom AOI needs the country resolving — the named-area list is
-    // UK areas, and the country-aware routes do not accept `area_list`.
+    // Only a custom AOI needs the country resolving — a named area was
+    // chosen from one country's list and already carries it, and the
+    // country-aware routes do not accept `area_list`.
     //
     // Whatever /get_location_country answers is passed straight through. This
     // route holds no list of its own: the backend is the authority on which

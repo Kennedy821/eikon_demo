@@ -15,6 +15,8 @@ export interface RemoteAssessmentRequest {
   inspection: string;
   executionMode: "fast" | "standard";
   area?: string | null;
+  /** The country a named area belongs to — area names are only unique within one. */
+  country?: string;
   /** Single polygon drawn on the map. */
   aoi?: Feature<Polygon> | null;
   /** Polygons from uploaded GeoJSON; each becomes one assessed location. */
@@ -118,6 +120,7 @@ export function useRemoteAssessment() {
         inspection: request.inspection,
         executionMode: request.executionMode,
         area: geodataframe ? null : request.area,
+        country: geodataframe ? undefined : request.country,
         geodataframe,
       });
       return { jobId: res.jobId, request };

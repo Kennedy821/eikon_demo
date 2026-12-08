@@ -387,8 +387,10 @@ export interface RemoteAssessmentSubmitInput {
   /** A single object class (e.g. "solar_panels") or "all". */
   inspection: string;
   executionMode: "fast" | "standard";
-  /** Supported UK area name — used when no polygon is drawn. */
+  /** A supported area name — used when no polygon is drawn. */
   area?: string | null;
+  /** The country that area belongs to. Required alongside `area`. */
+  country?: string;
   /** GeoJSON FeatureCollection (CRS 4326) with a unique_id property — drawn AOI. */
   geodataframe?: unknown;
 }
