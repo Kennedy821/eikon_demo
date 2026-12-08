@@ -22,6 +22,7 @@ const DOCKED_ROUTES: readonly string[] = [
   "/context",
   "/similarity",
   "/risk-assessment",
+  "/site-selection",
   "/drone-corridor",
   "/remote-assessment",
 ];
