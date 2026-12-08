@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { area as turfArea } from "@turf/turf";
 import type { Feature, Polygon } from "geojson";
@@ -12,6 +12,10 @@ import {
 } from "@/lib/countries";
 import { useRiskAssessment, type RiskResult } from "@/hooks/useRiskAssessment";
 import { usePublishPageContext } from "@/hooks/usePageContext";
+import { useSupportedAreas } from "@/hooks/useSupportedAreas";
+import { useAreaCells } from "@/hooks/useAreaCells";
+
+import { cellExtent } from "@/lib/geo/cellExtent";
 import { classifyRiskScores, riskScoreToColor } from "@/lib/geo/risk";
 import { hexTooltip } from "@/lib/geo/hexTooltip";
 import { fitView } from "@/lib/geo/mapFit";
@@ -46,7 +50,16 @@ const RiskLegend = dynamic(() => import("@/components/map/RiskLegend"), { ssr: f
 
 const MAP_MODE = "Map selection";
 const UPLOAD_MODE = "GeoJSON upload";
-const AOI_MODES = [MAP_MODE, UPLOAD_MODE];
+const AREA_MODE = "Area";
+
+/**
+ * By-area is offered only once the backend has confirmed it has areas for the
+ * country — Hong Kong has none today — so an option that cannot run is never
+ * shown.
+ */
+function aoiModesFor(hasAreas: boolean): string[] {
+  return hasAreas ? [AREA_MODE, MAP_MODE, UPLOAD_MODE] : [MAP_MODE, UPLOAD_MODE];
+}
 
 const DEFAULT_CRITERIA = ["major industrial areas", "residential houses", "lots of buildings"];
 
@@ -77,6 +90,9 @@ export function RiskAssessmentTab() {
 
   const [country, setCountry] = useState<CountryValue>("uk");
   const [aoiMode, setAoiMode] = useState(MAP_MODE);
+  // Area names are per-country, so this is cleared on a country change rather
+  // than carried into a country where it means nothing.
+  const [areaName, setAreaName] = useState("");
   const [aoi, setAoi] = useState<Feature<Polygon> | null>(null);
   // The uploaded files are kept so the id column can be changed without
   // re-uploading; features are re-derived whenever that choice changes.
@@ -92,6 +108,20 @@ export function RiskAssessmentTab() {
 
   const isMapMode = aoiMode === MAP_MODE;
   const isUploadMode = aoiMode === UPLOAD_MODE;
+  const isAreaMode = aoiMode === AREA_MODE;
+
+  const areas = useSupportedAreas(country);
+  const hasAreas = !!areas.data?.supported;
+  const aoiModes = aoiModesFor(hasAreas);
+  // A country with no areas must not leave the form on a source it cannot use.
+  useEffect(() => {
+    if (isAreaMode && areas.data && !areas.data.supported) setAoiMode(MAP_MODE);
+  }, [isAreaMode, areas.data]);
+
+  // The chosen area's cells, looked up before anything is assessed: every
+  // cell is a separate assessment here, so the count is what says whether
+  // this is a job of 30 cells or 11,319.
+  const areaCells = useAreaCells(isAreaMode ? country : null, isAreaMode ? areaName : null);
 
   async function onFilesChosen(files: FileList | null) {
     if (!files || files.length === 0) return;
@@ -151,7 +181,16 @@ export function RiskAssessmentTab() {
   );
   // Enumerated once here: the count is shown before submitting, and the same
   // cells (and their owners) are what gets sent.
-  const owners = useMemo(() => aoiCellOwners(features), [features]);
+  //
+  // A named area has no geometry to enumerate — its cells came from the
+  // backend — so they are owned by the area's name, which is what the
+  // per-location rollup then groups by.
+  const owners = useMemo(() => {
+    if (isAreaMode) {
+      return new Map((areaCells.data?.cells ?? []).map((c) => [c, areaName]));
+    }
+    return aoiCellOwners(features);
+  }, [isAreaMode, areaCells.data, areaName, features]);
   const cells = useMemo(() => Array.from(owners.keys()), [owners]);
 
   // Offer the finished assessment to the Eikon AI panel. The score per cell is
@@ -169,7 +208,11 @@ export function RiskAssessmentTab() {
         params: {
           Country: countryLabel(result.country),
           "Assessment criteria": result.criteria.join(", "),
-          "Area of interest": isUploadMode ? "uploaded file" : "a polygon drawn on the map",
+          "Area of interest": isAreaMode
+            ? areaName
+            : isUploadMode
+              ? "uploaded file"
+              : "a polygon drawn on the map",
           "Area (km2)": areaKm2 ? Number(areaKm2.toFixed(3)) : undefined,
         },
         stats: {
@@ -204,14 +247,31 @@ export function RiskAssessmentTab() {
               ]
             : [],
       };
-    }, [result, isUploadMode, areaKm2]),
+    }, [result, isUploadMode, isAreaMode, areaName, areaKm2]),
   );
 
   const validCriteria = criteria.some((c) => c.trim());
   const overLimit = cells.length > CELL_LIMIT;
-  const canSubmit = !isRunning && features.length > 0 && validCriteria && !overLimit;
+  // A named area has no features; what it has instead is the cells its name
+  // resolved to, which have to be in hand before a run can be sized or sent.
+  const hasAoi = isAreaMode ? cells.length > 0 : features.length > 0;
+  const canSubmit = !isRunning && hasAoi && validCriteria && !overLimit;
 
   function onAssess() {
+    // A named area sends no geometry: the route takes the country from the
+    // name's own country rather than looking it up from a polygon, and the
+    // result map is framed from the cells instead of from an outline.
+    if (isAreaMode) {
+      run({
+        h3Cells: cells,
+        criteria: criteria.map((c) => c.trim()).filter(Boolean),
+        area: areaName,
+        country,
+        owners,
+        bounds: cellExtent(cells),
+      });
+      return;
+    }
     const bounds = featureBounds(features);
     run({
       h3Cells: cells,
@@ -247,7 +307,10 @@ export function RiskAssessmentTab() {
               <span className="mb-1 block text-eikon-muted">Country</span>
               <select
                 value={country}
-                onChange={(e) => setCountry(e.target.value as CountryValue)}
+                onChange={(e) => {
+                  setCountry(e.target.value as CountryValue);
+                  setAreaName("");
+                }}
                 className="w-full rounded border px-2 py-1.5"
               >
                 {COUNTRY_GROUPS.map((group) => (
@@ -269,11 +332,28 @@ export function RiskAssessmentTab() {
                 onChange={(e) => setAoiMode(e.target.value)}
                 className="w-full rounded border px-2 py-1.5"
               >
-                {AOI_MODES.map((m) => (
+                {aoiModes.map((m) => (
                   <option key={m}>{m}</option>
                 ))}
               </select>
             </label>
+
+            {isAreaMode && (
+              <label className="block text-sm">
+                <span className="mb-1 block text-eikon-muted">Area</span>
+                <select
+                  value={areaName}
+                  onChange={(e) => setAreaName(e.target.value)}
+                  disabled={areas.isPending}
+                  className="w-full rounded border px-2 py-1.5"
+                >
+                  <option value="">Choose an area</option>
+                  {(areas.data?.areas ?? []).map((a) => (
+                    <option key={a}>{a}</option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {isMapMode && (
               <Envelope title="Area" open={mapOpen} onOpenChange={setMapOpen}>
@@ -378,7 +458,22 @@ export function RiskAssessmentTab() {
               </div>
             )}
 
-            {features.length > 0 && (
+            {isAreaMode && areaName && areaCells.isPending && (
+              <p className="text-xs text-eikon-muted">Looking up that area…</p>
+            )}
+            {isAreaMode && areaCells.error && (
+              <p className="text-xs text-red-600">
+                {areaCells.error instanceof Error
+                  ? areaCells.error.message
+                  : "Couldn't look up that area."}
+              </p>
+            )}
+            {/* A named area is measured in cells alone: its outline stayed on
+                the backend, so there is no km² to report with them. */}
+            {isAreaMode && cells.length > 0 && (
+              <p className="text-xs text-green-700">{cells.length.toLocaleString()} cells</p>
+            )}
+            {!isAreaMode && features.length > 0 && (
               <p className="text-xs text-green-700">
                 {areaKm2.toFixed(1)} km² · {cells.length.toLocaleString()} cells
               </p>

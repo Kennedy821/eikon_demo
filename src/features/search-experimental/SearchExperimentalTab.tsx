@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { Feature, Polygon } from "geojson";
 import { useSearchExperimentalJob } from "@/hooks/useSearchExperimentalJob";
@@ -8,9 +8,10 @@ import { usePublishPageContext } from "@/hooks/usePageContext";
 import { LocationCards } from "./LocationCards";
 import { SearchSummary } from "./SearchSummary";
 import type { SearchResult } from "@/lib/types";
-import UK_AREAS from "@/content/uk_areas.json";
 import { Envelope } from "@/components/layout/Envelope";
 import { useCollapseOnResult } from "@/hooks/useCollapseOnResult";
+import { useSupportedAreas } from "@/hooks/useSupportedAreas";
+
 import {
   COUNTRIES as SHARED_COUNTRIES,
   countriesByRegion,
@@ -55,16 +56,20 @@ type ResolutionMode = (typeof RESOLUTION_MODES)[number];
  * `searchPrefix` is the prefix of the spatial_resolution_for_search value sent
  * to the backend and `shortLabel` is the user-facing one, both of which match
  * the country's own value and label for every country except the UK.
- * Searching by area is UK-only, so `supportsAreaSearch` gates that option.
+ *
+ * Which countries can be searched by area is not set here: it is whichever
+ * ones /list_supported_areas answers with names, asked at runtime. A table
+ * would be a second copy of something the backend already knows and would go
+ * stale the next time it gains a country.
  *
  * Everything other than the UK and Hong Kong runs on the OSM pipeline (see
  * searchPipeline), which takes the country's own name as the prefix, as Spain
  * already did.
  */
 const SEARCH_OVERRIDES: Partial<
-  Record<CountryValue, { shortLabel?: string; searchPrefix?: string; supportsAreaSearch?: true }>
+  Record<CountryValue, { shortLabel?: string; searchPrefix?: string }>
 > = {
-  uk: { shortLabel: "UK", searchPrefix: "UK", supportsAreaSearch: true },
+  uk: { shortLabel: "UK", searchPrefix: "UK" },
 };
 
 const COUNTRIES = SHARED_COUNTRIES.map((c) => {
@@ -73,7 +78,6 @@ const COUNTRIES = SHARED_COUNTRIES.map((c) => {
     ...c,
     shortLabel: override.shortLabel ?? c.label,
     searchPrefix: override.searchPrefix ?? c.value,
-    supportsAreaSearch: override.supportsAreaSearch ?? false,
   };
 });
 
@@ -95,13 +99,13 @@ function resolutionLabel(mode: ResolutionMode, country: CountryValue): string {
 }
 
 /**
- * Searching by area is UK-only: the backend's supported-area list holds the
- * 405 UK areas and no Hong Kong districts, so the option is not offered there.
+ * By-area is offered once the backend has confirmed it has areas for this
+ * country, and not before: an option that is present and then rejected is
+ * worse than one that appears a moment late. Hong Kong is the country that
+ * has none today.
  */
-function resolutionsFor(country: CountryValue): ResolutionMode[] {
-  return countryDef(country).supportsAreaSearch
-    ? [...RESOLUTION_MODES]
-    : RESOLUTION_MODES.filter((m) => m !== "area");
+function resolutionsFor(hasAreas: boolean): ResolutionMode[] {
+  return hasAreas ? [...RESOLUTION_MODES] : RESOLUTION_MODES.filter((m) => m !== "area");
 }
 
 /** Build the geodataframe payload — a GeoJSON FeatureCollection with a
@@ -127,15 +131,29 @@ export function SearchExperimentalTab() {
 
   function onCountryChange(next: CountryValue) {
     setCountry(next);
-    if (!resolutionsFor(next).includes(resolutionMode)) setResolutionMode("all");
+    // The area names are per-country, so one country's choice means nothing in
+    // the next. Cleared rather than carried over, which would leave a Spanish
+    // comarca in the field after a switch to Italy.
+    setBorough("");
   }
   const [prompt, setPrompt] = useState("");
   const [effort, setEffort] = useState("test");
   const [resolutionMode, setResolutionMode] = useState<ResolutionMode>("all");
-  const [borough, setBorough] = useState((UK_AREAS as string[])[0] ?? "");
+  const [borough, setBorough] = useState("");
   const [view, setView] = useState<ResultView>("Map View");
   const [selectedProfileIndex, setSelectedProfileIndex] = useState(0);
   const [aoi, setAoi] = useState<Feature<Polygon> | null>(null);
+
+  const areas = useSupportedAreas(country);
+  const hasAreas = !!areas.data?.supported;
+  const resolutions = resolutionsFor(hasAreas);
+  // A country switch can land on a country with no areas while "area" is the
+  // selected mode, which would submit a resolution the backend cannot serve.
+  useEffect(() => {
+    if (resolutionMode === "area" && areas.data && !areas.data.supported) {
+      setResolutionMode("all");
+    }
+  }, [resolutionMode, areas.data]);
   const {
     submit,
     reset,
@@ -152,8 +170,15 @@ export function SearchExperimentalTab() {
   const [mapOpen, setMapOpen] = useCollapseOnResult(results.length > 0);
 
   const isMapSelection = resolutionMode === "map";
-  // When drawing a custom AOI, an area must be drawn before searching.
-  const canSubmit = prompt.trim().length > 0 && !isRunning && (!isMapSelection || !!aoi);
+  // When drawing a custom AOI, an area must be drawn before searching; by
+  // area, one must be chosen. The field starts on no area rather than on
+  // whichever name sorts first, so this is what stops a by-area search
+  // submitting without a deliberate choice.
+  const canSubmit =
+    prompt.trim().length > 0 &&
+    !isRunning &&
+    (!isMapSelection || !!aoi) &&
+    (resolutionMode !== "area" || !!borough);
 
   // Offer the finished results to the Eikon AI panel. Everything the model
   // needs to interpret a hit is a column: the relevance and AI scores, the
@@ -280,7 +305,7 @@ export function SearchExperimentalTab() {
                 onChange={(e) => setResolutionMode(e.target.value as ResolutionMode)}
                 className="w-full rounded border px-2 py-1.5"
               >
-                {resolutionsFor(country).map((m) => (
+                {resolutions.map((m) => (
                   <option key={m} value={m}>
                     {resolutionLabel(m, country)}
                   </option>
@@ -294,9 +319,11 @@ export function SearchExperimentalTab() {
                 <select
                   value={borough}
                   onChange={(e) => setBorough(e.target.value)}
+                  disabled={areas.isPending}
                   className="w-full rounded border px-2 py-1.5"
                 >
-                  {(UK_AREAS as string[]).map((a) => (
+                  <option value="">Choose an area</option>
+                  {(areas.data?.areas ?? []).map((a) => (
                     <option key={a}>{a}</option>
                   ))}
                 </select>

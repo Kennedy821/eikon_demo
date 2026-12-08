@@ -165,8 +165,15 @@ export const BACKEND = {
 
   // Resolves a named area to the H3 cells covering it, so a by-area scope can
   // be turned into the `h3_cells` the site selection endpoint requires without
-  // shipping the UK district geometry to the browser.
+  // shipping the district geometry to the browser. Takes `country` alongside
+  // `area_name` and defaults it to the UK, so a non-UK area without one is
+  // rejected as an unknown UK district rather than resolved.
   areaCells: { base: NGROK_BASE, path: "/get_h3_cells_for_area", method: "POST" },
+
+  // The area names a country accepts, which is what areaCells and the search
+  // pipeline both validate against. Takes `country`; answers 400 for one it
+  // covers no areas for, naming the set it does.
+  supportedAreas: { base: NGROK_BASE, path: "/list_supported_areas", method: "POST" },
 
   // ---- remote location assessment (ngrok, via eikonsai.jobs.get_location_verification) ----
   // One long-blocking POST kicks the job off; a separate endpoint reports the

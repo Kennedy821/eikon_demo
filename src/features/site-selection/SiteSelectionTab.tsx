@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { area as turfArea } from "@turf/turf";
 import type { Feature, Polygon } from "geojson";
@@ -15,6 +15,9 @@ import {
   type SiteSelectionResult,
 } from "@/hooks/useSiteSelection";
 import { usePublishPageContext } from "@/hooks/usePageContext";
+import { useSupportedAreas } from "@/hooks/useSupportedAreas";
+import { useAreaCells } from "@/hooks/useAreaCells";
+
 import {
   CATCHMENT_KRING_OPTIONS,
   CATCHMENT_LABELS,
@@ -49,7 +52,6 @@ import {
   type AoiFeature,
 } from "@/lib/geojsonAoi";
 import type { Basemap, HexDatum } from "@/components/map/DroneMap";
-import UK_AREAS from "@/content/uk_areas.json";
 import { Envelope, type EnvelopeTone } from "@/components/layout/Envelope";
 import { useCollapseOnResult } from "@/hooks/useCollapseOnResult";
 
@@ -87,17 +89,14 @@ type ScopeMode = (typeof SCOPE_MODES)[number];
  * is "UK" in both the submitted value and the label, every other country uses
  * its own value and label.
  *
- * Selecting by area is UK-only because the backend's supported-area list is
- * the UK districts in uk_areas.json and nothing else — the same reason search
- * gates it.
+ * Which countries can be selected by area is not listed here — it is whatever
+ * /list_supported_areas answers with, asked at runtime, the same way the
+ * search tab decides it.
  */
 const SCOPE_OVERRIDES: Partial<
-  Record<
-    CountryValue,
-    { shortLabel?: string; scopePrefix?: string; supportsArea?: true }
-  >
+  Record<CountryValue, { shortLabel?: string; scopePrefix?: string }>
 > = {
-  uk: { shortLabel: "UK", scopePrefix: "UK", supportsArea: true },
+  uk: { shortLabel: "UK", scopePrefix: "UK" },
 };
 
 function scopeDef(value: CountryValue) {
@@ -106,7 +105,6 @@ function scopeDef(value: CountryValue) {
   return {
     shortLabel: override.shortLabel ?? country.label,
     scopePrefix: override.scopePrefix ?? country.value,
-    supportsArea: override.supportsArea ?? false,
   };
 }
 
@@ -124,10 +122,9 @@ function scopeLabel(mode: ScopeMode, country: CountryValue): string {
   return `${scopeDef(country).shortLabel} - ${mode}`;
 }
 
-function scopesFor(country: CountryValue): ScopeMode[] {
-  return scopeDef(country).supportsArea
-    ? [...SCOPE_MODES]
-    : SCOPE_MODES.filter((m) => m !== "area");
+/** By-area appears once the backend has confirmed areas for the country. */
+function scopesFor(hasAreas: boolean): ScopeMode[] {
+  return hasAreas ? [...SCOPE_MODES] : SCOPE_MODES.filter((m) => m !== "area");
 }
 
 const DEFAULT_DESIRED = ["large open land", "good road access"];
@@ -156,7 +153,7 @@ export function SiteSelectionTab() {
 
   const [country, setCountry] = useState<CountryValue>("uk");
   const [scopeMode, setScopeMode] = useState<ScopeMode>("all");
-  const [areaName, setAreaName] = useState((UK_AREAS as string[])[0] ?? "");
+  const [areaName, setAreaName] = useState("");
   const [aoi, setAoi] = useState<Feature<Polygon> | null>(null);
   // The uploaded files are kept so the id column can be changed without
   // re-uploading; features are re-derived whenever that choice changes.
@@ -181,6 +178,26 @@ export function SiteSelectionTab() {
   // new run with different criteria cannot land on the wrong column.
   const [column, setColumn] = useState<string | null>(null);
 
+  const areas = useSupportedAreas(country);
+  const hasAreas = !!areas.data?.supported;
+  const scopes = scopesFor(hasAreas);
+  // Switching to a country with no areas must not strand the form on a scope
+  // it cannot run.
+  useEffect(() => {
+    if (scopeMode === "area" && areas.data && !areas.data.supported) {
+      setScopeMode("all");
+    }
+  }, [scopeMode, areas.data]);
+
+  // A named area's cells, so its size and footprint are known before a run
+  // rather than after. The route resolves the area itself when it scores it;
+  // both lookups hit one server-side cache, so this costs nothing extra.
+  const areaLookup = useAreaCells(
+    scopeMode === "area" ? country : null,
+    scopeMode === "area" ? areaName : null,
+  );
+  const areaCells = areaLookup.data?.cells ?? [];
+
   const isMapMode = scopeMode === "map";
   const isUploadMode = scopeMode === "upload";
   // Whole-country and by-area scopes carry no client-side geometry: the
@@ -189,9 +206,8 @@ export function SiteSelectionTab() {
 
   function onCountryChange(next: CountryValue) {
     setCountry(next);
-    // Only the UK offers by-area, so leaving it must not strand the form on a
-    // scope the new country cannot run.
-    if (!scopesFor(next).includes(scopeMode)) setScopeMode("all");
+    // Area names are per-country, so the old choice means nothing here.
+    setAreaName("");
   }
 
   async function onFilesChosen(files: FileList | null) {
@@ -343,10 +359,17 @@ export function SiteSelectionTab() {
     weightingProblem(undesired) ?? (withCatchment ? catchmentProblem(undesired) : null);
   const hasDesired = desired.some((c) => c.text.trim());
   const hasUndesired = undesired.some((c) => c.text.trim());
-  const overLimit = cells.length > CELL_LIMIT;
+  // A by-area scope carries no client-side geometry, so its size comes from
+  // the lookup rather than from `cells` — which is the drawn or uploaded AOI's
+  // enumeration and is empty here.
+  const cellCount = scopeMode === "area" ? areaCells.length : cells.length;
+  const overLimit = cellCount > CELL_LIMIT;
   const canSubmit =
     !isRunning &&
     (isNamedScope || features.length > 0) &&
+    // The field starts on no area rather than on whichever name sorts
+    // first, so a by-area run waits for a deliberate choice.
+    (scopeMode !== "area" || !!areaName) &&
     hasDesired &&
     hasUndesired &&
     !desiredProblem &&
@@ -420,7 +443,7 @@ export function SiteSelectionTab() {
                 onChange={(e) => setScopeMode(e.target.value as ScopeMode)}
                 className="w-full rounded border px-2 py-1.5"
               >
-                {scopesFor(country).map((m) => (
+                {scopes.map((m) => (
                   <option key={m} value={m}>
                     {scopeLabel(m, country)}
                   </option>
@@ -429,18 +452,37 @@ export function SiteSelectionTab() {
             </label>
 
             {scopeMode === "area" && (
-              <label className="block text-sm">
-                <span className="mb-1 block text-eikon-muted">Area</span>
-                <select
-                  value={areaName}
-                  onChange={(e) => setAreaName(e.target.value)}
-                  className="w-full rounded border px-2 py-1.5"
-                >
-                  {(UK_AREAS as string[]).map((a) => (
-                    <option key={a}>{a}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="space-y-2">
+                <label className="block text-sm">
+                  <span className="mb-1 block text-eikon-muted">Area</span>
+                  <select
+                    value={areaName}
+                    onChange={(e) => setAreaName(e.target.value)}
+                    disabled={areas.isPending}
+                    className="w-full rounded border px-2 py-1.5"
+                  >
+                    <option value="">Choose an area</option>
+                    {(areas.data?.areas ?? []).map((a) => (
+                      <option key={a}>{a}</option>
+                    ))}
+                  </select>
+                </label>
+                {areaName && areaLookup.isPending && (
+                  <p className="text-xs text-eikon-muted">Looking up that area…</p>
+                )}
+                {areaLookup.error && (
+                  <p className="text-xs text-red-600">
+                    {areaLookup.error instanceof Error
+                      ? areaLookup.error.message
+                      : "Couldn't look up that area."}
+                  </p>
+                )}
+                {areaCells.length > 0 && (
+                  <p className="text-xs text-green-700">
+                    {areaCells.length.toLocaleString()} cells
+                  </p>
+                )}
+              </div>
             )}
 
             {isMapMode && (
@@ -625,14 +667,14 @@ export function SiteSelectionTab() {
           )}
           {overLimit && (
             <p className="rounded bg-red-50 px-3 py-2 text-xs text-red-700">
-              {cells.length.toLocaleString()} cells is over the{" "}
+              {cellCount.toLocaleString()} cells is over the{" "}
               {CELL_LIMIT.toLocaleString()}-cell limit. Reduce the area or the
               buffer.
             </p>
           )}
-          {!overLimit && cells.length > CELL_WARN && (
+          {!overLimit && cellCount > CELL_WARN && (
             <p className="rounded bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              {cells.length.toLocaleString()} cells — this will take several
+              {cellCount.toLocaleString()} cells — this will take several
               minutes.
             </p>
           )}

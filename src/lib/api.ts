@@ -51,6 +51,27 @@ export function getCredits(apiKey: string) {
   return postJson<{ balance: number | null }>("/api/eikon/credits", { apiKey });
 }
 
+// ---- supported areas ----
+/**
+ * The area names a country's by-area runs may name. `supported: false` means
+ * the backend covers no areas there, which the tabs read as "do not offer the
+ * by-area option" rather than as an error.
+ */
+export function getSupportedAreas(apiKey: string, country: string) {
+  return postJson<{ areas: string[]; supported: boolean }>("/api/eikon/areas", {
+    apiKey,
+    country,
+  });
+}
+
+/**
+ * The H3 cells covering a named area. Only for a tab that needs the count
+ * before it runs — see the route.
+ */
+export function getAreaCells(apiKey: string, country: string, area: string) {
+  return postJson<{ cells: string[] }>("/api/eikon/area-cells", { apiKey, country, area });
+}
+
 // ---- search ----
 export function submitSearch(input: {
   prompt: string;
@@ -189,7 +210,10 @@ export function assessArea(input: {
   apiKey: string;
   criteria: string[];
   h3Cells: string[];
-  geodataframe: unknown;
+  /** The AOI's geometry, or omitted when `area` names it instead. */
+  geodataframe?: unknown;
+  /** A supported area name, sent in place of geometry. */
+  area?: string;
   country?: string;
 }) {
   return postJson<{ assessment: Record<string, unknown>[]; country: string }>(

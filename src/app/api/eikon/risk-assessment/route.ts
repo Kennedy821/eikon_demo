@@ -6,26 +6,37 @@ import { countryForAoi } from "@/lib/server/aoiCountry";
 
 /**
  * POST /api/eikon/risk-assessment
- *   { apiKey, criteria[], h3Cells[], geodataframe, country? }  ->
+ *   { apiKey, criteria[], h3Cells[], geodataframe?, area?, country? }  ->
  *   { assessment: AssessmentCell[], country }
  *
  * The risk half of the drone corridor pipeline, run against any area of
- * interest instead of a corridor between two points. The country is resolved
- * from the AOI's own geometry rather than chosen in the UI, so an AOI drawn or
- * uploaded anywhere is assessed against the right reference data. No country
- * list is enforced here: whichever country the lookup names is passed
- * straight through, and the backend is the authority on what it covers.
+ * interest instead of a corridor between two points.
  *
- * `country` in the request is only a fallback for when the lookup cannot
- * place the AOI at all.
+ * The area of interest arrives one of two ways, and the country is settled
+ * differently for each:
+ *
+ *   - A drawn or uploaded AOI sends `geodataframe`, and the country is
+ *     resolved from that geometry rather than from the UI, so an AOI placed
+ *     anywhere is assessed against the right reference data. `country` is
+ *     then only a fallback for when the lookup cannot place it at all.
+ *   - A named area sends `area` and `country`. There is no geometry to look a
+ *     country up from — the name was chosen from that country's own list, so
+ *     the country is already known, and asking the geometry service to
+ *     rediscover it would be a call to confirm what the caller just said.
+ *
+ * Either way no country list is enforced here: whichever country is settled
+ * on is passed straight through, and the backend is the authority on what it
+ * covers.
  */
 export async function POST(req: NextRequest) {
   try {
-    const { apiKey, criteria, h3Cells, geodataframe, country } = (await req.json()) as {
+    const { apiKey, criteria, h3Cells, geodataframe, area, country } = (await req.json()) as {
       apiKey?: string;
       criteria?: string[];
       h3Cells?: string[];
       geodataframe?: unknown;
+      /** A supported area name, when the AOI is a named area. */
+      area?: string;
       country?: string;
     };
 
@@ -35,14 +46,25 @@ export async function POST(req: NextRequest) {
         { status: 400 },
       );
     }
-    if (!geodataframe) {
+    // A named area stands in for the geometry: its cells were resolved from
+    // the name by /api/eikon/area-cells, so there is nothing to draw.
+    const named = !!area;
+    if (!geodataframe && !named) {
       return NextResponse.json(
         { error: "An area of interest (geodataframe) is required" },
         { status: 400 },
       );
     }
+    if (named && !country) {
+      return NextResponse.json(
+        { error: "An area needs the country it belongs to." },
+        { status: 400 },
+      );
+    }
 
-    const resolved = (await countryForAoi(geodataframe, apiKey)) ?? country?.toLowerCase() ?? null;
+    const resolved = named
+      ? country!.toLowerCase()
+      : ((await countryForAoi(geodataframe, apiKey)) ?? country?.toLowerCase() ?? null);
     if (!resolved) {
       return NextResponse.json(
         {

@@ -11,6 +11,10 @@
  * so a "- all" scope has no answer here and is refused by the route before it
  * gets this far.
  *
+ * The area name is only unique within a country, so the country travels with
+ * it. The endpoint defaults a missing one to the UK, which is how a Cypriot
+ * area without it comes back as an unknown UK district rather than as cells.
+ *
  * Kept apart from the site selection module because it is a general
  * area → cells lookup: anything else that needs the cells for a named area
  * should call this rather than grow its own copy.
@@ -21,18 +25,51 @@ import { callBackend } from "@/lib/server/backend";
 const AREA_CELLS_TIMEOUT_MS = 120_000;
 
 /**
- * Request fields, confirmed against the endpoint on 2026-11-27.
+ * Resolved areas, kept for the life of the server process.
  *
- * `area_name` and nothing else — not `selected_area`, which is what the search
- * submit route calls the same thing, and not `area`. Anything else is ignored.
- * The name must be one the backend recognises; it answers an unknown one with
- * 400 and points at /list_supported_areas for the valid set, which is what
- * src/content/uk_areas.json is a copy of.
+ * An area's extent does not change, and the same area is now looked up twice
+ * for one run: once by the browser, which shows the cell count and the
+ * footprint before anything is started, and once by the route that scores it.
+ * Caching makes the second free rather than paying twice for the same answer.
+ *
+ * Bounded, because a session spent browsing areas would otherwise accumulate
+ * every one visited, and a large area is 11,000-odd strings. The oldest goes
+ * when the cap is reached; a cache miss costs one lookup, which is what it
+ * cost before this existed.
+ *
+ * Expiring, because a name can survive a re-cut while its extent changes
+ * underneath it. "Milano" was a comune of roughly 345 cells and is now a
+ * province of 14,878 — the same key, forty times the area. An entry held
+ * across that would quietly assess the wrong ground, which is worse than
+ * repeating a lookup that takes 100ms.
  */
-function requestFor(input: { apiKey: string; area: string }) {
+const MAX_CACHED_AREAS = 64;
+const CACHE_TTL_MS = 60 * 60 * 1000;
+const cache = new Map<string, { cells: string[]; at: number }>();
+
+function remember(key: string, cells: string[]) {
+  if (cache.size >= MAX_CACHED_AREAS) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(key, { cells, at: Date.now() });
+}
+
+/**
+ * Request fields, confirmed against the endpoint on 2026-11-27 and re-checked
+ * on 2026-12-08, when `country` was added.
+ *
+ * `area_name` and `country` — not `selected_area`, which is what the search
+ * submit route calls the same thing, and not `area`. Anything else is
+ * ignored. The name must be one the backend recognises for that country; it
+ * answers an unknown one with 400 and points at /list_supported_areas, which
+ * is where fetchSupportedAreas gets the valid set.
+ */
+function requestFor(input: { apiKey: string; area: string; country: string }) {
   return {
     api_key: input.apiKey,
     area_name: input.area,
+    country: input.country,
   };
 }
 
@@ -41,14 +78,24 @@ const CELL_KEYS = ["h3_cells", "cells", "h3_cell_list", "h3_index_9", "hexes"];
 
 export async function fetchAreaCells(input: {
   apiKey: string;
-  /** A supported area name, as uk_areas.json spells it ("CityofLondon"). */
+  /** A supported area name, as the backend spells it ("CityofLondon"). */
   area: string;
+  /** The country the name belongs to — see above, it is not optional. */
+  country: string;
 }): Promise<string[]> {
+  const key = `${input.country.toLowerCase()}/${input.area}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.cells;
+
   const data = await callBackend<unknown>("areaCells", {
     json: requestFor(input),
     timeoutMs: AREA_CELLS_TIMEOUT_MS,
   });
-  return cellsFrom(data);
+  const cells = cellsFrom(data);
+  // An empty answer is not cached: it is the caller's error to report, and
+  // the area may simply have been misspelled.
+  if (cells.length > 0) remember(key, cells);
+  return cells;
 }
 
 /**

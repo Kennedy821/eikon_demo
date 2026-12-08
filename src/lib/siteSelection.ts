@@ -25,8 +25,9 @@
  * than on an exact string. That keeps a renamed or re-slugified column from
  * silently disappearing out of the map's selector.
  */
-import { cellToLatLng, isValidCell } from "h3-js";
+import { isValidCell } from "h3-js";
 import { kringLabel } from "@/lib/geo/kring";
+import { cellExtent } from "@/lib/geo/cellExtent";
 
 /** Criteria per list. Both lists are required and neither may be empty. */
 export const MAX_CRITERIA = 5;
@@ -319,42 +320,12 @@ export function projectTable(rows: SiteRow[], criteria: string[]): ProjectedTabl
 }
 
 /**
- * The extent of a scored table, as the corner points fitView wants.
- *
- * A drawn or uploaded AOI has geometry in the browser and its outline is what
- * frames the result map. A by-area run has none — the cells are resolved on
- * the server from the area's name — so without this the map opens on the
- * country, which is the whole of the UK for a run over one district.
- *
- * The cells that came back are themselves the extent, so the box is taken
- * from their centres. Centres rather than boundaries: a cell's own span is a
- * few hundred metres against an area of tens of kilometres, and fitView
- * already leaves a margin.
+ * The extent of a scored table — the cell column's cells, measured by
+ * cellExtent. The arithmetic is shared with the risk assessment tab, which
+ * reaches the same need from a plain cell list.
  */
-export function cellBounds(
-  rows: SiteRow[],
-  cellColumn: string,
-): [number, number][] {
-  let minLat = Infinity;
-  let maxLat = -Infinity;
-  let minLon = Infinity;
-  let maxLon = -Infinity;
-
-  for (const row of rows) {
-    const cell = String(row[cellColumn] ?? "");
-    if (!cell || !isValidCell(cell)) continue;
-    const [lat, lon] = cellToLatLng(cell);
-    if (lat < minLat) minLat = lat;
-    if (lat > maxLat) maxLat = lat;
-    if (lon < minLon) minLon = lon;
-    if (lon > maxLon) maxLon = lon;
-  }
-
-  if (!Number.isFinite(minLat)) return [];
-  return [
-    [minLon, minLat],
-    [maxLon, maxLat],
-  ];
+export function cellBounds(rows: SiteRow[], cellColumn: string): [number, number][] {
+  return cellExtent(rows.map((row) => String(row[cellColumn] ?? "")));
 }
 
 /** Finite numbers only — a table can carry a null where a cell was not scored. */

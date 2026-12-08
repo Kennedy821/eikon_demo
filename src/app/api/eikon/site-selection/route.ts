@@ -3,6 +3,7 @@ import { backendErrorResponse } from "@/lib/server/safeError";
 import { workerAwakeCheck } from "@/lib/server/assessment";
 import { fetchSiteSelection } from "@/lib/server/siteSelection";
 import { fetchAreaCells } from "@/lib/server/areaCells";
+import { isSupportedArea } from "@/lib/server/supportedAreas";
 
 import {
   MAX_CATCHMENT_KRING,
@@ -42,9 +43,13 @@ const CELL_LIMIT = 200_000;
  *
  * A named scope is resolved to cells here, by /get_h3_cells_for_area, because
  * the site selection endpoint takes `h3_cells` and nothing else. That keeps
- * the UK district geometry on the backend where it already lives, rather than
- * shipping 400 districts' worth of it to the browser, and makes a by-area run
- * two upstream calls: resolve, then score.
+ * the district geometry on the backend where it already lives, rather than
+ * shipping it to the browser, and makes a by-area run two upstream calls:
+ * resolve, then score.
+ *
+ * `country` is not sent to the scoring endpoint — cells carry their own
+ * location — but a by-area scope needs it to resolve the name, which is only
+ * unique within a country.
  *
  * The response is narrowed to the columns the user asked for before it leaves
  * this route — see projectTable. Everything else the model returns stays on
@@ -99,6 +104,14 @@ export async function POST(req: NextRequest) {
     // whichever area it defaults to, which is not what anyone asked for.
     if (spatialResolution?.endsWith(" - area") && !body.selectedArea) {
       return NextResponse.json({ error: "Please choose an area." }, { status: 400 });
+    }
+    // An area name is only meaningful alongside its country, and the endpoint
+    // would read a missing one as the UK.
+    if (spatialResolution?.endsWith(" - area") && !body.country) {
+      return NextResponse.json(
+        { error: "Please choose a country for that area." },
+        { status: 400 },
+      );
     }
     if (needsCells && !h3Cells?.length) {
       return NextResponse.json(
@@ -172,7 +185,19 @@ export async function POST(req: NextRequest) {
 
     let cells = needsCells ? h3Cells : undefined;
     if (!needsCells && spatialResolution) {
-      cells = await fetchAreaCells({ apiKey, area: body.selectedArea! });
+      const country = body.country!.toLowerCase();
+      // Checked against the country's own list first: an area the backend does
+      // not know is a 400 from the lookup anyway, but a name that reached here
+      // misspelled is better answered with the reason than with that.
+      if (!(await isSupportedArea({ apiKey, country, area: body.selectedArea! }))) {
+        return NextResponse.json(
+          {
+            error: `"${body.selectedArea}" isn't an area Eikon covers in that country. Pick one from the list.`,
+          },
+          { status: 400 },
+        );
+      }
+      cells = await fetchAreaCells({ apiKey, area: body.selectedArea!, country });
       if (cells.length === 0) {
         return NextResponse.json(
           { error: "No cells were found for that area." },

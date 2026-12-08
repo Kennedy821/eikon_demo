@@ -6,12 +6,24 @@ import type { AssessmentCell } from "@/lib/geo/types";
 import { useAuth } from "./useAuth";
 
 export interface RiskRunParams {
-  /** The H3 res-9 cells covering the AOI, derived client-side. */
+  /**
+   * The H3 res-9 cells to assess: enumerated client-side from a drawn or
+   * uploaded AOI, or looked up from a named area.
+   */
   h3Cells: string[];
   criteria: string[];
-  /** The AOI itself — the submit route resolves its country from this. */
-  geodataframe: unknown;
-  /** Only a fallback for when the country lookup cannot place the AOI. */
+  /**
+   * The AOI itself — the submit route resolves its country from this. Absent
+   * for a named area, which has no geometry here and names its country
+   * instead.
+   */
+  geodataframe?: unknown;
+  /** A supported area name, when the AOI is one. Sent in place of geometry. */
+  area?: string;
+  /**
+   * The country. Authoritative for a named area; for a drawn or uploaded AOI
+   * only a fallback for when the country lookup cannot place it.
+   */
   country?: string;
   /** Cell -> uploaded location id, so results can be grouped per location. */
   owners: Map<string, string>;
@@ -48,7 +60,7 @@ export function useRiskAssessment() {
   const run = useCallback(
     async (params: RiskRunParams) => {
       if (inFlight.current || !apiKey) return;
-      const { h3Cells, criteria, geodataframe, country, owners, bounds } = params;
+      const { h3Cells, criteria, geodataframe, area, country, owners, bounds } = params;
 
       setError(null);
       if (h3Cells.length === 0) {
@@ -68,6 +80,7 @@ export function useRiskAssessment() {
           criteria,
           h3Cells,
           geodataframe,
+          area,
           country,
         });
         setResult({
