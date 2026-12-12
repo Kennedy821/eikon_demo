@@ -28,6 +28,7 @@ const TABS: readonly {
   { href: "/site-selection", label: "Site Selection" },
   { href: "/drone-corridor", label: "Drone Corridor" },
   { href: "/remote-assessment", label: "Remote Inspection" },
+  { href: "/change-detection", label: "Change Detection" },
   { href: "/memory", label: "Memory" },
   { href: "/history", label: "History" },
   { href: "/docs", label: "Docs" },

@@ -212,6 +212,12 @@ export const BACKEND = {
   },
 
   // ---- voice ----
+  // ---- change detection (ngrok) ----
+  // Compares one location between two date windows. Takes the location as
+  // either `h3_cell` or `lat`/`lng` plus `resolution`, and each window as a
+  // [from, to] pair of YYYY-MM-DD dates.
+  changeDetection: { base: NGROK_BASE, path: "/eikon_change_detection", method: "POST" },
+
   tts: { base: NGROK_BASE, path: "/eikon_tts", method: "POST" },
   kokoroTts: { base: GILGAMESH_BASE, path: "/kokoro_tts", method: "POST" },
 } as const satisfies Record<string, BackendCall>;

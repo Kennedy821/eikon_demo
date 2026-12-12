@@ -51,6 +51,58 @@ export function getCredits(apiKey: string) {
   return postJson<{ balance: number | null }>("/api/eikon/credits", { apiKey });
 }
 
+// ---- change detection ----
+/** A [from, to] pair of YYYY-MM-DD dates. */
+export type DateWindow = [string, string];
+
+/**
+ * One location and the two periods to compare it across. The location is
+ * given either as an H3 cell or as coordinates plus the resolution to read
+ * them at — the endpoint takes one form or the other, not both.
+ */
+export interface ChangeDetectionInput {
+  apiKey: string;
+  cell?: string;
+  lat?: number;
+  lng?: number;
+  resolution?: number;
+  t0: DateWindow;
+  t1: DateWindow;
+}
+
+/** One cell of the grid the location is divided into. */
+export interface Quadrat {
+  id: string;
+  row: number;
+  col: number;
+  /** How much this quadrat changed between the two periods, 0 to 1. */
+  score: number;
+  /** The share of each period's imagery that was usable here. */
+  validT0: number;
+  validT1: number;
+  /** Where this patch sits in the period images, in their own pixels. */
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface ChangeDetectionResult {
+  /** The backend's own renders, each base64 or a data URL. */
+  heatmap: string | null;
+  /** The location as it looked in each period, which the heatmap scores. */
+  t0Image: string | null;
+  t1Image: string | null;
+  quadrats: Quadrat[];
+  /** Share of quadrats scoring above `threshold`, as the backend counts it. */
+  percentAbove: number | null;
+  threshold: number;
+}
+
+export function runChangeDetection(input: ChangeDetectionInput) {
+  return postJson<ChangeDetectionResult>("/api/eikon/change-detection", input);
+}
+
 // ---- supported areas ----
 /**
  * The area names a country's by-area runs may name. `supported: false` means
