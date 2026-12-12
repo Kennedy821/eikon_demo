@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { RGBA } from "@/lib/geo/risk";
 import type { Basemap } from "@/components/map/basemaps";
 
@@ -25,6 +26,7 @@ export default function RiskLegend({
   title = "Risk Score",
   min = 0,
   decimals = 3,
+  children,
 }: {
   binEdges: number[];
   classColors: RGBA[];
@@ -38,6 +40,8 @@ export default function RiskLegend({
   min?: number;
   /** 0 for a layer counted in whole numbers, such as a rank. */
   decimals?: number;
+  /** Extra cards under the basemap picker, for whatever the tab adds. */
+  children?: ReactNode;
 }) {
   const rgb = (c: RGBA) => `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
   return (
@@ -117,6 +121,8 @@ export default function RiskLegend({
           ))}
         </div>
       </div>
+
+      {children}
     </div>
   );
 }

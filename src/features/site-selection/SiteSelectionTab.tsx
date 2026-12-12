@@ -756,49 +756,77 @@ function Results({
   const isRank = column === RANK_COLUMN;
   const fmt = (n: number) => (isRank ? Math.round(n).toLocaleString() : n.toFixed(3));
 
-  const { hexes, classColors, binEdges, stats } = useMemo(() => {
-    // One value per row, so the classifier's labels line up with the cells
-    // they colour. A cell the backend left unscored classifies as 0 rather
-    // than shortening the array and shifting every colour after it.
-    const values = rows.map((r) => {
-      const n = Number(r[column]);
-      return Number.isFinite(n) ? n : 0;
-    });
-    const finite = rows.map((r) => Number(r[column])).filter(Number.isFinite);
-    const maxScore = Math.max(...finite, 0.01);
-    const cls = classifyRiskScores(values);
-    const hexes: HexDatum[] = rows.map((r, i) => ({
-      h3_index: String(r[cellColumn] ?? ""),
-      color:
-        cls.kActual > 0
-          ? cls.classColors[cls.classLabels[i]]
-          : riskScoreToColor(values[i], maxScore),
-      tooltip: cellTooltip(r, cellColumn, column, label, combined),
-    }));
+  // Where the slider sits, in the units of the column being shown. null is
+  // every cell, which is also where it returns to whenever the column or the
+  // run changes: a cut-off in one column's units means nothing in another's.
+  const [cutoff, setCutoff] = useState<number | null>(null);
+  useEffect(() => setCutoff(null), [column, rows]);
+
+  // Rank counts the other way to a score, so keeping the better cells means
+  // keeping the smaller numbers, and the slider's open end is its maximum
+  // rather than its minimum.
+  const keeps = (v: number) =>
+    cutoff === null ? true : isRank ? v <= cutoff : v >= cutoff;
+
+  const { hexes, shownMin, shownMax, classColors, binEdges, stats } = useMemo(() => {
+    const raw = rows.map((r) => Number(r[column]));
+    const finite = raw.filter(Number.isFinite);
     const mean = finite.length
       ? finite.reduce((a, b) => a + b, 0) / finite.length
       : 0;
+    // The whole run, for the metric cards and for the slider's travel: those
+    // describe what was scored, which the slider does not change.
+    const stats = {
+      maxScore: finite.length ? Math.max(...finite) : 0,
+      minScore: finite.length ? Math.min(...finite) : 0,
+      meanScore: mean,
+      cells: finite.length,
+    };
+
+    // Only the cells still on the map are classified, so the ramp spends all
+    // five of its colours on what is being looked at: filtered to the best
+    // twenty, they grade among themselves instead of all landing in the top
+    // band of the whole run. A cell the backend left unscored on this column
+    // has nothing to compare against the cut-off, so it goes as soon as one
+    // is set.
+    const kept: number[] = [];
+    raw.forEach((v, i) => {
+      if (Number.isFinite(v) && keeps(v)) kept.push(i);
+    });
+    const keptValues = kept.map((i) => raw[i]);
+    const keptMax = Math.max(...keptValues, 0.01);
+    const cls = classifyRiskScores(keptValues);
+    // The classifier always ramps cold-to-hot with the value, so the colours
+    // are reversed for rank and the legend is handed the same reversed list,
+    // keeping each band's colour and its range together.
     const classColors = isRank ? [...cls.classColors].reverse() : cls.classColors;
+    const hexes: HexDatum[] = kept.map((rowIndex, i) => ({
+      h3_index: String(rows[rowIndex][cellColumn] ?? ""),
+      color:
+        cls.kActual > 0
+          ? classColors[cls.classLabels[i]]
+          : riskScoreToColor(keptValues[i], keptMax),
+      tooltip: cellTooltip(rows[rowIndex], cellColumn, column, label, combined),
+    }));
+
     return {
-      hexes: isRank
-        ? hexes.map((h, i) => ({
-            ...h,
-            color:
-              cls.kActual > 0
-                ? classColors[cls.classLabels[i]]
-                : h.color,
-          }))
-        : hexes,
+      hexes,
+      // The bottom of the ramp as drawn, which is the bottom of what survived
+      // the filter rather than of the run.
+      shownMin: keptValues.length ? Math.min(...keptValues) : 0,
+      shownMax: keptValues.length ? Math.max(...keptValues) : 0,
       classColors,
       binEdges: cls.binEdges,
-      stats: {
-        maxScore: finite.length ? Math.max(...finite) : 0,
-        minScore: finite.length ? Math.min(...finite) : 0,
-        meanScore: mean,
-        cells: finite.length,
-      },
+      stats,
     };
-  }, [rows, cellColumn, column, label, combined, isRank]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, cellColumn, column, label, combined, isRank, cutoff]);
+
+  const openEnd = isRank ? stats.maxScore : stats.minScore;
+  // One step per cell at most, so dragging never promises a precision the
+  // data does not have; whole numbers for a rank.
+  const span = stats.maxScore - stats.minScore;
+  const step = isRank ? 1 : span > 0 ? span / 100 : 1;
 
   const center = useMemo(
     () => (result.bounds.length > 0 ? fitView(result.bounds) : fallbackCenter),
@@ -875,16 +903,55 @@ function Results({
           />
           <RiskLegend
             title={label}
-            min={stats.minScore}
+            min={shownMin}
             decimals={isRank ? 0 : 3}
             binEdges={binEdges}
             classColors={classColors}
-            maxScore={stats.maxScore}
+            maxScore={shownMax}
             basemap={basemap}
             onBasemap={onBasemap}
             showChoropleth={showChoropleth}
             onToggleChoropleth={() => setShowChoropleth((v) => !v)}
-          />
+          >
+            {span > 0 && (
+              <div className="rounded-lg border p-3">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-eikon-midnight">Filter</span>
+                  <span className="text-xs text-eikon-muted">
+                    {hexes.length.toLocaleString()} of{" "}
+                    {stats.cells.toLocaleString()}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  className="w-full accent-eikon-navy"
+                  min={stats.minScore}
+                  max={stats.maxScore}
+                  step={step}
+                  value={cutoff ?? openEnd}
+                  onChange={(e) => setCutoff(Number(e.target.value))}
+                  aria-label={`${label} cut-off`}
+                />
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="text-xs text-eikon-muted">
+                    {isRank
+                      ? `Top ${fmt(cutoff ?? openEnd)}`
+                      : `${fmt(cutoff ?? openEnd)} and above`}
+                  </span>
+                  {/* Not "Reset": the panel beside this one has a Reset that
+                      throws the whole run away. */}
+                  {cutoff !== null && (
+                    <button
+                      onClick={() => setCutoff(null)}
+                      className="text-xs font-medium text-eikon-navy hover:underline"
+                    >
+                      Show all
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </RiskLegend>
         </div>
       )}
 
