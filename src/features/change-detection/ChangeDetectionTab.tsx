@@ -109,6 +109,14 @@ const RENDER_MAX_WIDTH = "min(100%, 600px)";
 /** What marks a changed patch on the imagery. */
 const OUTLINE_COLOR = "darkorange";
 
+/**
+ * How far the two periods' coverage of a patch may differ before it is called
+ * obscured. Both are measured against the same hexagonal mask, so a patch on
+ * the cell's edge carries the same fraction in both and this is the slack for
+ * rounding rather than for imagery.
+ */
+const VALID_FRACTION_TOLERANCE = 0.001;
+
 /** The pixel frame the patch bounds are measured in. */
 interface Extent {
   width: number;
@@ -248,7 +256,13 @@ export function ChangeDetectionTab() {
       max: Math.max(...scores),
       min: Math.min(...scores),
       // Partial imagery is worth saying out loud, but only when there is some.
-      partial: result.quadrats.filter((q) => q.validT0 < 1 || q.validT1 < 1),
+      // Obscured means one period saw less of the patch than the other. A
+      // patch that is equally incomplete in both is the hexagon's own edge:
+      // the images are masked to the cell, so half the grid falls partly
+      // outside it on every run and none of that is a flaw in the imagery.
+      partial: result.quadrats.filter(
+        (q) => Math.abs(q.validT0 - q.validT1) > VALID_FRACTION_TOLERANCE,
+      ),
     };
   }, [result, requested]);
 

@@ -20,7 +20,7 @@ import { backendErrorResponse } from "@/lib/server/safeError";
  *     change_detection_t0_image: "<base64 PNG>",
  *     change_detection_t1_image: "<base64 PNG>",
  *     change_detection_result: "<column-oriented DataFrame as JSON>",
- *     percentage_of_quadrats_above_0_2: 7 }
+ *     percentage_of_quadrats_above_detection_threshold: 7 }
  *
  * All three images are the backend's own renders and are passed straight
  * through. The two period images are the evidence the comparison was made
@@ -46,11 +46,16 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * The score above which a quadrat counts as changed.
  *
- * Not ours to choose: it is fixed in the endpoint's own field name,
- * percentage_of_quadrats_above_0_2. It travels to the browser so the panel
- * can mark the quadrats that count without hard-coding it a second time.
+ * Not ours to choose — it has to be whatever the backend marks its heatmap
+ * with, or the outlines here disagree with the picture beside them. It was
+ * lowered to 0.16 there on 2026-12-12, and the response field no longer
+ * carries the figure in its name, so this has to be changed by hand whenever
+ * the backend's does.
+ *
+ * It travels to the browser so the panel marks the same quadrats without
+ * hard-coding it a second time.
  */
-const CHANGE_THRESHOLD = 0.2;
+const CHANGE_THRESHOLD = 0.16;
 
 /** A window is [from, to], and `to` may equal `from` for a single day. */
 function invalidWindow(window: unknown, label: string): string | null {
@@ -133,7 +138,7 @@ export async function POST(req: NextRequest) {
       change_detection_t0_image?: string;
       change_detection_t1_image?: string;
       change_detection_result?: string;
-      percentage_of_quadrats_above_0_2?: number;
+      percentage_of_quadrats_above_detection_threshold?: number;
     }>("changeDetection", {
       json: byCell
         ? { api_key: apiKey, h3_cell: cell!.trim(), t0, t1 }
@@ -178,7 +183,7 @@ export async function POST(req: NextRequest) {
       t0Image: data.change_detection_t0_image ?? null,
       t1Image: data.change_detection_t1_image ?? null,
       quadrats,
-      percentAbove: data.percentage_of_quadrats_above_0_2 ?? null,
+      percentAbove: data.percentage_of_quadrats_above_detection_threshold ?? null,
       threshold: CHANGE_THRESHOLD,
     });
   } catch (err) {
