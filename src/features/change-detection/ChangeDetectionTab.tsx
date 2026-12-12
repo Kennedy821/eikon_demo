@@ -101,21 +101,25 @@ function imageSrc(value: string): string {
  * One of the backend's renders under its own heading.
  *
  * Sized at its own natural width, shrinking to fit a narrow column and capped
- * at 600px. These are PNGs: the period images are 256px and the heatmap 600px,
- * and stretching either past its own size only blurs it.
+ * at 600px. The heatmap arrives at 600px, so it fills that on its own.
  */
 const RENDER_MAX_WIDTH = "min(100%, 600px)";
 
+/**
+ * What the two period images are drawn at, whatever they arrive as.
+ *
+ * Their pixel size falls with the cell: a resolution 7 cell comes back around
+ * 256px across, and the finer levels cover less ground in fewer pixels, which
+ * at natural size shrinks the picture until there is nothing to see. The
+ * comparison is between the two images, not between two cells, so they are
+ * drawn at one width throughout and the number of pixels behind it is left to
+ * the imagery. Both periods cover the same cell and share an aspect ratio, so
+ * fixing the width keeps them the same shape as each other too.
+ */
+const PERIOD_DISPLAY_WIDTH = "min(100%, 360px)";
+
 /** What marks a changed patch on the imagery. */
 const OUTLINE_COLOR = "darkorange";
-
-/**
- * How far the two periods' coverage of a patch may differ before it is called
- * obscured. Both are measured against the same hexagonal mask, so a patch on
- * the cell's edge carries the same fraction in both and this is the slack for
- * rounding rather than for imagery.
- */
-const VALID_FRACTION_TOLERANCE = 0.001;
 
 /** The pixel frame the patch bounds are measured in. */
 interface Extent {
@@ -129,6 +133,7 @@ function Render({
   src,
   outlines,
   extent,
+  width,
 }: {
   title: string;
   caption?: string;
@@ -136,7 +141,14 @@ function Render({
   /** Patches to outline on this image, in the image's own pixels. */
   outlines?: Quadrat[];
   extent?: Extent;
+  /** How wide to draw it, as a CSS width. Defaults to its natural size. */
+  width?: string;
 }) {
+  // An image asked to be a size other than its own may be drawn above its own
+  // resolution, so it is resampled nearest-neighbour: pixels it has rather
+  // than invented detail between them. One left at its natural size is not
+  // resampled at all and keeps the browser's default.
+  const drawWidth = width ?? RENDER_MAX_WIDTH;
   // The outlines are positioned as percentages of the image, so they follow it
   // at whatever size it is drawn. That only holds while the bounds are
   // measured in the same frame as the image itself, so the image says whether
@@ -146,15 +158,24 @@ function Render({
   const canOutline = !!outlines?.length && !!extent;
 
   return (
-    <div className="min-w-0">
+    // The width is set here, on the block the caption and the image share,
+    // rather than on the image alone. Inside a flex row an item is sized by
+    // its content, so an image asking for a percentage of a width that is
+    // itself being worked out from that image gets its natural size back —
+    // which is how a fine-resolution chip stayed a thumbnail.
+    <div className="min-w-0" style={{ width: drawWidth }}>
       <h3 className="mb-1 text-sm font-semibold text-eikon-midnight">{title}</h3>
-      <div className="relative inline-block" style={{ maxWidth: RENDER_MAX_WIDTH }}>
+      <div className="relative" style={{ width: "100%" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={imageSrc(src)}
           alt={title}
           className="block rounded-lg border"
-          style={{ maxWidth: "100%" }}
+          style={{
+            width: "100%",
+            height: "auto",
+            imageRendering: width ? "pixelated" : undefined,
+          }}
           onLoad={(e) =>
             setAligned(
               !!extent &&
@@ -180,7 +201,7 @@ function Render({
           ))}
       </div>
       {caption && (
-        <p className="mt-1 text-xs text-eikon-muted" style={{ maxWidth: RENDER_MAX_WIDTH }}>
+        <p className="mt-1 text-xs text-eikon-muted">
           {caption}
         </p>
       )}
@@ -255,14 +276,6 @@ export function ChangeDetectionTab() {
       changed,
       max: Math.max(...scores),
       min: Math.min(...scores),
-      // Partial imagery is worth saying out loud, but only when there is some.
-      // Obscured means one period saw less of the patch than the other. A
-      // patch that is equally incomplete in both is the hexagon's own edge:
-      // the images are masked to the cell, so half the grid falls partly
-      // outside it on every run and none of that is a flaw in the imagery.
-      partial: result.quadrats.filter(
-        (q) => Math.abs(q.validT0 - q.validT1) > VALID_FRACTION_TOLERANCE,
-      ),
     };
   }, [result, requested]);
 
@@ -472,13 +485,6 @@ export function ChangeDetectionTab() {
                 </div>
               </div>
 
-              {summary.partial.length > 0 && (
-                <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                  Parts of this location were obscured in one of the two periods, so the
-                  comparison there is less reliable.
-                </p>
-              )}
-
               {result.heatmap && (
                 <Render
                   title="Where it changed"
@@ -488,9 +494,8 @@ export function ChangeDetectionTab() {
               )}
 
               {/* Side by side and touching, wrapping only when the column is
-                  too narrow for both: the two images are 256px wide, and a
-                  before/after the eye has to travel between is not a
-                  comparison. */}
+                  too narrow for both: a before/after the eye has to travel
+                  between is not a comparison. */}
               {(result.t0Image || result.t1Image) && (
                 <div className="flex flex-wrap items-start gap-4">
                   {result.t0Image && (
@@ -504,6 +509,7 @@ export function ChangeDetectionTab() {
                       src={result.t0Image}
                       outlines={summary.changed}
                       extent={summary.extent}
+                      width={PERIOD_DISPLAY_WIDTH}
                     />
                   )}
                   {result.t1Image && (
@@ -517,6 +523,7 @@ export function ChangeDetectionTab() {
                       src={result.t1Image}
                       outlines={summary.changed}
                       extent={summary.extent}
+                      width={PERIOD_DISPLAY_WIDTH}
                     />
                   )}
                 </div>
