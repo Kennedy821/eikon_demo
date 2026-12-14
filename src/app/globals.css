@@ -50,3 +50,141 @@ body {
 .scrollbar-hide::-webkit-scrollbar {
   display: none; /* Chrome / Safari */
 }
+
+/*
+ * API reference (/api-docs).
+ *
+ * The document is set as an HTML string, so Tailwind's class-per-element
+ * approach can't reach it and these element rules do the typography instead.
+ * Scoped to .api-docs so nothing here touches the rest of the app.
+ */
+.api-docs {
+  @apply text-[15px] leading-relaxed text-gray-800;
+}
+
+.api-docs > p:first-of-type {
+  @apply text-base text-eikon-muted;
+}
+
+/* Headings clear the sticky header when an anchor link jumps to one. */
+.api-docs .api-heading {
+  scroll-margin-top: 1.5rem;
+}
+.api-docs .api-h2 {
+  @apply mb-4 mt-12 border-b pb-2 text-xl font-bold text-eikon-midnight;
+}
+.api-docs .api-h3 {
+  @apply mb-2 mt-10 text-lg font-bold text-eikon-midnight;
+}
+.api-docs .api-h4 {
+  @apply mb-2 mt-6 text-base font-bold text-eikon-midnight;
+}
+
+.api-docs p {
+  @apply my-3;
+}
+
+.api-docs ul {
+  @apply my-3 list-disc space-y-1 pl-5;
+}
+.api-docs ol {
+  @apply my-3 list-decimal space-y-1 pl-5;
+}
+.api-docs li > ul,
+.api-docs li > ol {
+  @apply my-1;
+}
+
+.api-docs a {
+  @apply text-eikon-accent underline underline-offset-2 hover:text-eikon-navy;
+}
+
+.api-docs strong {
+  @apply font-bold text-eikon-midnight;
+}
+
+/* Inline code — kept light so it reads as part of the sentence. */
+.api-docs :not(pre) > code {
+  @apply rounded bg-eikon-panel px-1.5 py-0.5 text-[0.85em] text-eikon-midnight;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Parameter tables. */
+.api-docs .api-table {
+  @apply my-4 overflow-x-auto;
+}
+.api-docs table {
+  @apply w-full border-collapse overflow-hidden rounded-lg border text-sm;
+}
+.api-docs thead {
+  @apply bg-eikon-panel;
+}
+.api-docs th {
+  @apply border-b px-3 py-2 text-left font-bold text-eikon-midnight;
+}
+.api-docs td {
+  @apply border-b px-3 py-2 align-top;
+}
+.api-docs tbody tr:last-child td {
+  @apply border-b-0;
+}
+
+/*
+ * The method / path / credits strip under each endpoint heading, built from
+ * the markdown line that carries the same three facts.
+ */
+.api-docs .api-endpoint {
+  @apply my-4 flex flex-wrap items-center gap-2 rounded-lg border bg-eikon-panel px-3 py-2;
+}
+.api-docs .api-method {
+  @apply rounded px-2 py-0.5 text-xs font-bold tracking-wide text-white;
+}
+.api-docs .api-method-get {
+  background-color: var(--eikon-teal);
+}
+.api-docs .api-method-post {
+  background-color: var(--eikon-accent);
+}
+.api-docs .api-method-put,
+.api-docs .api-method-patch,
+.api-docs .api-method-delete {
+  background-color: var(--eikon-midnight);
+}
+.api-docs .api-path {
+  @apply break-all bg-transparent px-0 text-sm font-medium text-eikon-midnight;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.api-docs .api-credits {
+  @apply ml-auto rounded px-2 py-0.5 text-xs font-medium;
+}
+/* Free and paid are the one thing a reader checks before calling, so they are
+   told apart by colour as well as by the word. */
+.api-docs .api-credits-free {
+  @apply bg-green-100 text-green-800;
+}
+.api-docs .api-credits-paid {
+  @apply bg-amber-100 text-amber-900;
+}
+.api-docs .api-credits code {
+  @apply bg-transparent px-0 text-[0.95em];
+}
+
+/* Request and response examples. */
+.api-docs .api-code {
+  @apply my-3 overflow-hidden rounded-lg border border-gray-800 bg-gray-900;
+}
+.api-docs .api-code-bar {
+  @apply flex items-center justify-between border-b border-white/10 px-3 py-1.5;
+}
+.api-docs .api-code-lang {
+  @apply text-xs font-medium uppercase tracking-wide text-gray-400;
+}
+.api-docs .api-copy {
+  @apply rounded border border-white/20 px-2 py-0.5 text-xs font-medium text-gray-200 hover:bg-white/10;
+}
+.api-docs pre {
+  @apply overflow-x-auto px-3 py-3 text-[13px] leading-relaxed text-gray-100;
+}
+.api-docs pre code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}

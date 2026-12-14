@@ -1,0 +1,1285 @@
+openapi: 3.1.0
+info:
+  title: Eikon API
+  version: "1.0.0"
+  description: >
+    Search a country for places matching a plain-English description of what is
+    visible from above, describe a location, detect change between two dates,
+    compare locations and areas, and score and rank H3 cells against your own
+    criteria. Search covers the UK, Hong Kong and 29 European countries.
+
+
+    Authentication: send your API key as `api_key` in the JSON body. On POST
+    requests with a JSON body you can send it in an `X-API-Key` header instead.
+    Create an account at https://app.slugai.uk/register, then get your key from
+    `/eikon_get_api_key_for_user`.
+
+
+    Coordinates are WGS84 latitude and longitude, latitude first. Locations are
+    H3 cells at resolution 7, 8 or 9 (`"low"`, `"medium"`, `"high"`).
+
+
+    Several responses contain a table as a JSON string laid out column by
+    column (`{"column": {"row": value}}`). Parse the string a second time to
+    get the table.
+
+servers:
+  - url: https://slugai.eikon.ngrok.app
+
+tags:
+  - name: Account
+  - name: Areas and H3
+  - name: Search
+  - name: Location context
+  - name: Similarity
+  - name: Assessment
+
+paths:
+  /eikon_get_api_key_for_user:
+    post:
+      operationId: getApiKey
+      summary: Get your API key
+      description: Exchanges your account's email address and password for your API key.
+      tags: [Account]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email_address, password]
+              properties:
+                email_address:
+                  type: string
+                  description: Case doesn't matter.
+                  example: you@example.com
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Your API key.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api_key:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /check_eikon_api_credits:
+    post:
+      operationId: checkCredits
+      summary: Check your credit balance
+      description: Returns your remaining credit balance in GBP, rounded to 2 decimal places. Free.
+      tags: [Account]
+      requestBody:
+        $ref: "#/components/requestBodies/ApiKeyOnly"
+      responses:
+        "200":
+          description: Your balance.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  current_api_credit_balance:
+                    type: number
+                    example: 42.17
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /health:
+    get:
+      operationId: health
+      summary: Health check
+      description: Tells you whether the API is up. No key needed.
+      tags: [Account]
+      responses:
+        "200":
+          description: The API is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: up
+
+  /list_supported_areas:
+    post:
+      operationId: listSupportedAreas
+      summary: List the areas in a country
+      description: >
+        Returns every area name Eikon supports for a country. UK area names have
+        no spaces, e.g. "TowerHamlets". Free.
+      tags: [Areas and H3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                country:
+                  $ref: "#/components/schemas/AreaCountry"
+      responses:
+        "200":
+          description: The area names.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  supported_area_names:
+                    type: array
+                    items:
+                      type: string
+                    example: [Adur, Allerdale, Amber Valley]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /get_h3_cells_for_area:
+    post:
+      operationId: getH3CellsForArea
+      summary: Get the H3 cells in an area
+      description: Returns every resolution 9 H3 cell in a named area. Paid.
+      tags: [Areas and H3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, area_name]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                area_name:
+                  type: string
+                  description: A name from /list_supported_areas for the same country.
+                  example: Camden
+                country:
+                  $ref: "#/components/schemas/AreaCountry"
+      responses:
+        "200":
+          description: The area's cells.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  area_name:
+                    type: string
+                    example: Camden
+                  h3_resolution:
+                    type: integer
+                    example: 9
+                  num_h3_cells:
+                    type: integer
+                    example: 242
+                  h3_cells:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/H3Cell"
+                    example: ["89194ad324bffff", "89194ad3253ffff", "89194ad325bffff"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /geocode_coords_to_h3:
+    post:
+      operationId: geocodeCoordsToH3
+      summary: Convert coordinates to an H3 cell
+      description: Returns the H3 cell that contains a coordinate. Free.
+      tags: [Areas and H3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, lat, lon, resolution]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                lat:
+                  type: number
+                  example: 51.531143
+                lon:
+                  type: number
+                  example: -0.159893
+                resolution:
+                  $ref: "#/components/schemas/Resolution"
+      responses:
+        "200":
+          description: The H3 cell.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location_id:
+                    $ref: "#/components/schemas/H3Cell"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /reverse_geocode_h3_to_coords:
+    post:
+      operationId: reverseGeocodeH3ToCoords
+      summary: Convert an H3 cell to coordinates
+      description: Returns the coordinate of an H3 cell's centre. Free.
+      tags: [Areas and H3]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, location_id]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                location_id:
+                  $ref: "#/components/schemas/H3Cell"
+      responses:
+        "200":
+          description: The cell's centre.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location_id:
+                    $ref: "#/components/schemas/H3Cell"
+                  lat:
+                    type: number
+                    example: 51.5313
+                  lon:
+                    type: number
+                    example: -0.1597
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /eikon_search_agent_api_uk_rapid_search_submit:
+    post:
+      operationId: submitSearchUkHongKong
+      summary: Start a search (UK and Hong Kong)
+      description: >
+        Starts a search of the UK or Hong Kong and returns a job_id. Poll
+        /eikon_search_agent_api_uk_rapid_search_status for the results. A search
+        usually takes a few minutes and can take up to about 20; if it hasn't
+        completed after 30 minutes, stop polling and contact Eikon with its job_id.
+        Paid, charged when the search finishes.
+      tags: [Search]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/SearchRequestBase"
+                - type: object
+                  required: [country]
+                  properties:
+                    country:
+                      type: string
+                      enum: [uk, hongkong]
+                    spatial_resolution_for_search:
+                      example: uk - all
+      responses:
+        "202":
+          $ref: "#/components/responses/SearchSubmitted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /eikon_search_agent_api_uk_rapid_search_status:
+    get:
+      operationId: getSearchStatusUkHongKong
+      summary: Get a search's status and results (UK and Hong Kong)
+      description: No API key needed. Free.
+      tags: [Search]
+      parameters:
+        - $ref: "#/components/parameters/JobIdQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/SearchStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /check_if_eikon_search_agent_api_uk_rapid_search_job_complete_web:
+    post:
+      operationId: getSearchProgressUkHongKong
+      summary: Get a search's progress (UK and Hong Kong)
+      description: >
+        Tells you which of the search's 6 stages it has finished, for showing
+        progress. Get the results from the status endpoint. Free.
+      tags: [Search]
+      requestBody:
+        $ref: "#/components/requestBodies/SearchProgress"
+      responses:
+        "200":
+          $ref: "#/components/responses/SearchProgress"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /eikon_search_agent_api_any_country_rapid_search_osm_submit:
+    post:
+      operationId: submitSearchEurope
+      summary: Start a search (Europe)
+      description: >
+        Starts a search of one European country and returns a job_id. Poll
+        /eikon_search_agent_api_any_country_rapid_search_osm_status for the
+        results. Timing is as for the UK and Hong Kong search. Paid, charged when
+        the search finishes.
+      tags: [Search]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/SearchRequestBase"
+                - type: object
+                  required: [country]
+                  properties:
+                    country:
+                      $ref: "#/components/schemas/EuropeanCountry"
+                    spatial_resolution_for_search:
+                      example: spain - all
+      responses:
+        "202":
+          $ref: "#/components/responses/SearchSubmitted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /eikon_search_agent_api_any_country_rapid_search_osm_status:
+    get:
+      operationId: getSearchStatusEurope
+      summary: Get a search's status and results (Europe)
+      description: 'No API key needed. Also accepts POST with {"job_id": ...} in the body. Free.'
+      tags: [Search]
+      parameters:
+        - $ref: "#/components/parameters/JobIdQuery"
+      responses:
+        "200":
+          $ref: "#/components/responses/SearchStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /check_if_eikon_search_agent_api_any_country_rapid_search_osm_job_complete_web:
+    post:
+      operationId: getSearchProgressEurope
+      summary: Get a search's progress (Europe)
+      description: As for the UK and Hong Kong progress endpoint. Free.
+      tags: [Search]
+      requestBody:
+        $ref: "#/components/requestBodies/SearchProgress"
+      responses:
+        "200":
+          $ref: "#/components/responses/SearchProgress"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /get_latest_results_for_eikon_search_agent_api_job_web_many:
+    post:
+      operationId: getPreviousSearches
+      summary: Get your previous searches
+      description: >
+        Returns the results of your most recent completed searches from any
+        country, newest first. Free.
+      tags: [Search]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, num_searches]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                num_searches:
+                  type: integer
+                  minimum: 1
+                  example: 3
+      responses:
+        "200":
+          description: Your previous searches.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latest_search_results:
+                    type: string
+                    description: >
+                      One result table per search, joined with "|". Split on "|",
+                      then parse each part. Each table has the search's result
+                      columns plus user_search_query.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /get_location_description_v2:
+    post:
+      operationId: describeLocation
+      summary: Describe a location
+      description: >
+        Returns a text description of what is visible at a coordinate. Requests
+        for the European countries take longer than for the UK and Hong Kong.
+        Paid.
+      tags: [Location context]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, location, resolution]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                location:
+                  $ref: "#/components/schemas/LatLon"
+                resolution:
+                  $ref: "#/components/schemas/Resolution"
+                country:
+                  $ref: "#/components/schemas/LocationCountry"
+      responses:
+        "200":
+          description: >
+            The description, or "No description found for this location." if
+            there is none.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location_description:
+                    type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+
+  /get_location_image_v2:
+    post:
+      operationId: getLocationImage
+      summary: Get a satellite image of a location
+      description: Returns a satellite image of a location as a base64-encoded PNG. Free.
+      tags: [Location context]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, location, resolution]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                location:
+                  $ref: "#/components/schemas/LatLon"
+                resolution:
+                  $ref: "#/components/schemas/Resolution"
+                country:
+                  $ref: "#/components/schemas/LocationCountry"
+      responses:
+        "200":
+          description: The image.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location_image:
+                    type: string
+                    contentEncoding: base64
+                    contentMediaType: image/png
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /eikon_validate_location_against_query:
+    post:
+      operationId: validateLocation
+      summary: Check a location against a description
+      description: >
+        Asks whether one location matches a description, or a yes/no question
+        about what is physically there, and returns a verdict. Paid.
+      tags: [Location context]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, location_id, prompt]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                location_id:
+                  allOf:
+                    - $ref: "#/components/schemas/H3Cell"
+                  description: An H3 cell at resolution 7, 8 or 9.
+                prompt:
+                  type: string
+                  example: is there a lake here?
+                provide_rationale:
+                  type: integer
+                  enum: [0, 1]
+                  default: 0
+                  description: 1 to get an explanation of the verdict.
+                inspection_class:
+                  type: string
+                  enum: [industrial_buildings, motorway, lake, parking_lot, agricultural_land, tree_canopy, residential_buildings, none]
+                  description: >
+                    A kind of feature to look for in the imagery as extra
+                    evidence, or "none" to skip it. Leave it out to let Eikon choose.
+      responses:
+        "200":
+          description: The verdict.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location_id:
+                    $ref: "#/components/schemas/H3Cell"
+                  prompt:
+                    type: string
+                  is_match:
+                    type: boolean
+                  eval_binary_response:
+                    type: number
+                    description: 1 for a match, 0 for no match; a value in between means the evidence was mixed.
+                  eval_rationale:
+                    type: string
+                    description: '"rationale not requested" unless provide_rationale is 1.'
+                  eval_confidence:
+                    type: number
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "502":
+          description: Eikon couldn't reach a verdict. Retry.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /eikon_change_detection:
+    post:
+      operationId: detectChange
+      summary: Detect change at a location
+      description: >
+        Compares a location in a "before" date window with an "after" window and
+        shows where within it things have changed. Give the location as h3_cell,
+        or as lat and lng. Can take several minutes. Paid, charged only when a
+        result is returned.
+      tags: [Location context]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, t0, t1]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                t0:
+                  $ref: "#/components/schemas/DateWindow"
+                t1:
+                  allOf:
+                    - $ref: "#/components/schemas/DateWindow"
+                  description: The "after" window. t0 must end before t1 starts.
+                h3_cell:
+                  allOf:
+                    - $ref: "#/components/schemas/H3Cell"
+                  description: An H3 cell at resolution 7, 8 or 9. Use this or lat and lng.
+                lat:
+                  type: number
+                lng:
+                  type: number
+                  description: Longitude. Note lng, not lon.
+                resolution:
+                  type: integer
+                  enum: [7, 8, 9]
+                  default: 7
+                  description: With lat and lng only.
+      responses:
+        "200":
+          description: The change detected.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  change_detection_result:
+                    allOf:
+                      - $ref: "#/components/schemas/ResultTable"
+                    description: >
+                      One row per square of a 10 x 10 grid over the location
+                      (squares outside the hexagon are left out), with row, col,
+                      alignment_value (higher means more change), valid_fraction_t0
+                      and valid_fraction_t1.
+                  percentage_of_quadrats_above_0_2:
+                    type: number
+                    description: The percentage of squares where change was detected.
+                  change_detection_heatmap:
+                    type: string
+                    contentEncoding: base64
+                    contentMediaType: image/png
+                  change_detection_t0_image:
+                    type: string
+                    contentEncoding: base64
+                    contentMediaType: image/png
+                  change_detection_t1_image:
+                    type: string
+                    contentEncoding: base64
+                    contentMediaType: image/png
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "402":
+          $ref: "#/components/responses/NotBilled"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /abstracted_similarity_comparison_any_country:
+    post:
+      operationId: compareLocations
+      summary: Compare two locations
+      description: >
+        Returns a similarity score between two coordinates in the UK or Hong
+        Kong. The two can be in different countries. Paid.
+      tags: [Similarity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, location_1_lat_lon_list, origin_country, location_2_lat_lon_list, dest_country, similarity_type, resolution]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                location_1_lat_lon_list:
+                  $ref: "#/components/schemas/LatLon"
+                origin_country:
+                  type: string
+                  enum: [uk, hongkong]
+                location_2_lat_lon_list:
+                  $ref: "#/components/schemas/LatLon"
+                dest_country:
+                  type: string
+                  enum: [uk, hongkong]
+                similarity_type:
+                  $ref: "#/components/schemas/SimilarityType"
+                resolution:
+                  $ref: "#/components/schemas/Resolution"
+      responses:
+        "200":
+          description: The similarity score.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  location_pair_similarity_value:
+                    type: string
+                    description: A number from 0 (completely different) to 1 (identical), sent as a string.
+                    example: "0.6421874"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /get_area_similarity:
+    post:
+      operationId: compareAreas
+      summary: Compare two areas
+      description: Returns a similarity score between two named UK areas. Paid.
+      tags: [Similarity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, area_1, area_2, similarity_type]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                area_1:
+                  type: string
+                  description: A UK name from /list_supported_areas.
+                  example: Camden
+                area_2:
+                  type: string
+                  example: Hackney
+                similarity_type:
+                  $ref: "#/components/schemas/SimilarityType"
+      responses:
+        "200":
+          description: The similarity score.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  area_similarity_result:
+                    allOf:
+                      - $ref: "#/components/schemas/ResultTable"
+                    description: >
+                      Columns orig, dest and similarity_score; with "combined",
+                      also visual_similarity_score and descriptive_similarity_score.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /eikon_portfolio_comparison_uk_dnn:
+    post:
+      operationId: comparePortfolios
+      summary: Compare two portfolios of locations
+      description: >
+        Scores every origin location against every destination location. At
+        "high" resolution it works for locations in any country Eikon covers: the
+        UK, Hong Kong and the 29 European search countries. Paid; a request that
+        would cost more than your balance is refused with 400.
+      tags: [Similarity]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, origin_uniq_id, origin_lat_list, origin_lon_list, destination_uniq_id, destination_lat_list, destination_lon_list]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                origin_uniq_id:
+                  type: array
+                  items:
+                    type: string
+                  description: Your own label for each origin.
+                origin_lat_list:
+                  type: array
+                  items:
+                    type: number
+                  description: Same length and order as origin_uniq_id.
+                origin_lon_list:
+                  type: array
+                  items:
+                    type: number
+                destination_uniq_id:
+                  type: array
+                  items:
+                    type: string
+                destination_lat_list:
+                  type: array
+                  items:
+                    type: number
+                destination_lon_list:
+                  type: array
+                  items:
+                    type: number
+                similarity_type:
+                  allOf:
+                    - $ref: "#/components/schemas/SimilarityType"
+                  default: visual
+                resolution:
+                  allOf:
+                    - $ref: "#/components/schemas/Resolution"
+                  default: medium
+      responses:
+        "200":
+          description: The pairwise scores.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  portfolio_comparison_result:
+                    allOf:
+                      - $ref: "#/components/schemas/ResultTable"
+                    description: Columns orig, dest and similarity (0 to 1).
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /run_assessment_custom_polygon_cuda:
+    post:
+      operationId: runAssessment
+      summary: Run an assessment
+      description: >
+        Scores resolution 9 H3 cells against plain-English criteria. Eikon works
+        out which country the cells are in. Paid.
+      tags: [Assessment]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, h3_cells, assessment_criteria]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                h3_cells:
+                  $ref: "#/components/schemas/H3CellList"
+                assessment_criteria:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  example: [large flat roof area, low tree cover]
+                assessment_criteria_weighting:
+                  type: array
+                  items:
+                    type: number
+                  description: One weight per criterion, in the same order. Equal by default.
+                country:
+                  type: string
+                  description: Only used if Eikon can't work out the country from the cells.
+      responses:
+        "200":
+          description: The scores.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  assessment_result:
+                    allOf:
+                      - $ref: "#/components/schemas/ResultTable"
+                    description: >
+                      Columns h3_index_9, cum_score and one score column per
+                      criterion. Rows aren't sorted; rank by cum_score, higher is
+                      a better match.
+                  num_criteria:
+                    type: integer
+                  num_h3_cells_provided:
+                    type: integer
+                  num_h9_cells_assessed:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /eikon_site_selection:
+    post:
+      operationId: siteSelection
+      summary: Site selection
+      description: >
+        Ranks resolution 9 H3 cells as candidate sites by how well they match
+        what you want there, and how little they show of what you don't want. Paid.
+      tags: [Assessment]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key, h3_cells, desired_criteria, undesired_criteria]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                h3_cells:
+                  $ref: "#/components/schemas/H3CellList"
+                desired_criteria:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  example: [large flat roof area]
+                undesired_criteria:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                  example: [residential buildings]
+                desired_criteria_weighting:
+                  type: array
+                  items:
+                    type: number
+                  description: One positive weight per desired criterion. Equal by default.
+                undesired_criteria_weighting:
+                  type: array
+                  items:
+                    type: number
+                  description: One positive weight per undesired criterion. Equal by default.
+                catchment_mode:
+                  type: integer
+                  enum: [0, 1]
+                  default: 0
+                  description: 1 also scores each cell on what is around it.
+                desired_criteria_krings:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 0
+                  description: >
+                    Catchment mode only. One per criterion: how many rings of
+                    neighbouring cells to look at. Default 1.
+                undesired_criteria_krings:
+                  type: array
+                  items:
+                    type: integer
+                    minimum: 0
+                  description: Catchment mode only. As desired_criteria_krings.
+                country:
+                  type: string
+                  description: Only used if Eikon can't work out the country from the cells.
+      responses:
+        "200":
+          description: The ranked cells.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  site_selection_result:
+                    allOf:
+                      - $ref: "#/components/schemas/ResultTable"
+                    description: >
+                      One row per cell. Rows aren't sorted; rank by cum_score, or by
+                      site_selection_catchment_score in catchment mode, higher being better.
+                  num_desired_criteria:
+                    type: integer
+                  num_undesired_criteria:
+                    type: integer
+                  num_h3_cells_provided:
+                    type: integer
+                  num_h9_cells_assessed:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+  /get_latest_results_for_eikon_site_selection:
+    post:
+      operationId: getPreviousSiteSelections
+      summary: Get your previous site selections
+      description: Returns your most recent site selection results, newest first. Free.
+      tags: [Assessment]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key]
+              properties:
+                api_key:
+                  $ref: "#/components/schemas/ApiKey"
+                num_site_selections:
+                  type: integer
+                  minimum: 1
+                  default: 1
+      responses:
+        "200":
+          description: Your previous site selections.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latest_site_selection_results:
+                    type: string
+                    description: >
+                      One result table per site selection, joined with "|", each
+                      with the result columns plus datetime and
+                      site_selection_request. "" if you have none.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+
+components:
+  schemas:
+    ApiKey:
+      type: string
+      description: Your API key.
+    H3Cell:
+      type: string
+      description: An H3 cell ID.
+      example: "89195da488bffff"
+    H3CellList:
+      type: array
+      minItems: 1
+      items:
+        $ref: "#/components/schemas/H3Cell"
+      description: Resolution 9 H3 cells, all in one country.
+    Resolution:
+      type: string
+      enum: [low, medium, high]
+      description: 'H3 resolution: "low" = 7, "medium" = 8, "high" = 9.'
+    LatLon:
+      type: array
+      items:
+        type: number
+      minItems: 2
+      maxItems: 2
+      description: "[latitude, longitude] in WGS84."
+      example: [51.531143, -0.159893]
+    DateWindow:
+      type: array
+      items:
+        type: string
+        format: date
+      minItems: 2
+      maxItems: 2
+      description: >
+        [start, end] as ISO dates. Give each window a few weeks or more. Imagery
+        is available from 2017 onwards.
+      example: ["2019-05-01", "2019-07-31"]
+    SimilarityType:
+      type: string
+      enum: [visual, descriptive, combined]
+      description: '"visual" (how alike they look), "descriptive" (how alike they are as described) or "combined".'
+    EuropeanCountry:
+      type: string
+      enum: [austria, belgium, bulgaria, croatia, cyprus, czechia, denmark, estonia, finland, france, germany, greece, hungary, ireland, italy, latvia, lithuania, luxembourg, malta, netherlands, norway, poland, portugal, romania, slovakia, slovenia, spain, sweden, switzerland]
+    AreaCountry:
+      type: string
+      default: uk
+      description: Lowercase country, e.g. "uk", "spain".
+    LocationCountry:
+      type: string
+      default: uk
+      description: >
+        Lowercase: "uk", "hongkong", or one of the European search countries.
+        Pass it for anywhere outside the UK.
+    ResultTable:
+      type: string
+      description: >
+        A table as a JSON string laid out column by column
+        ({"column": {"row": value}}). Parse it a second time.
+    SearchRequestBase:
+      type: object
+      required: [api_key, prompt, spatial_resolution_for_search, effort_selection]
+      properties:
+        api_key:
+          $ref: "#/components/schemas/ApiKey"
+        prompt:
+          type: string
+          description: Describe what is visible from above.
+          example: large warehouses near motorways with loading bays
+        spatial_resolution_for_search:
+          type: string
+          description: >
+            "<country> - all" (e.g. "uk - all") to search the whole country, or
+            "Map selection" to search inside your own polygon.
+        effort_selection:
+          type: string
+          enum: [test, quick, moderate, exhaustive]
+          description: Roughly how many results; test 3, quick 10, moderate 30, exhaustive 50.
+        geodataframe:
+          type: object
+          description: >
+            With "Map selection": a GeoJSON FeatureCollection of Polygon or
+            MultiPolygon features.
+        crs:
+          type: string
+          description: 'With "Map selection": the polygon''s CRS.'
+          example: EPSG:4326
+        selected_area:
+          type: string
+          description: 'With "Map selection": a name for your map selection, e.g. the area name.'
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+    InsufficientCredit:
+      type: object
+      properties:
+        insufficient_credit_balance:
+          type: string
+
+  parameters:
+    JobIdQuery:
+      name: job_id
+      in: query
+      required: true
+      schema:
+        type: string
+      description: The job_id from the submit response.
+
+  requestBodies:
+    ApiKeyOnly:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [api_key]
+            properties:
+              api_key:
+                $ref: "#/components/schemas/ApiKey"
+    SearchProgress:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [api_key, job_id]
+            properties:
+              api_key:
+                $ref: "#/components/schemas/ApiKey"
+              job_id:
+                type: string
+
+  responses:
+    SearchSubmitted:
+      description: The search is queued.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              job_id:
+                type: string
+              status:
+                type: string
+                example: queued
+    SearchStatus:
+      description: The search's status, and its results once completed.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              status:
+                type: string
+                enum: [queued, processing, completed]
+              result:
+                allOf:
+                  - $ref: "#/components/schemas/ResultTable"
+                description: >
+                  Present when completed. One row per location, with location_id,
+                  description, ai_model_evaluation (1 match, 0 no match) and
+                  ai_model_confidence, plus other columns.
+    SearchProgress:
+      description: The last stage the search finished.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              job_complete:
+                type: boolean
+              latest_ckpt:
+                type: string
+                description: '"No checkpoints yet", or the last stage finished, starting stage_1 to stage_5.'
+    BadRequest:
+      description: >
+        A parameter is missing or invalid, the API key is unknown, or you have
+        no credit left.
+      content:
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/Error"
+              - $ref: "#/components/schemas/InsufficientCredit"
+    NotFound:
+      description: Unknown job_id, or no description exists for the location.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotBilled:
+      description: The request couldn't be billed. Try again later.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: >
+        Rate limit exceeded (120 requests a minute, 5,000 an hour, 30,000 a day
+        per API key). Wait retry_after_seconds, then retry.
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              error:
+                type: string
+                example: rate_limit_exceeded
+              detail:
+                type: string
+              retry_after_seconds:
+                type: integer
+    ServerError:
+      description: Server error. Retry; if it keeps happening, contact Eikon.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

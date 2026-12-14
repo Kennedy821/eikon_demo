@@ -32,6 +32,7 @@ const TABS: readonly {
   { href: "/memory", label: "Memory" },
   { href: "/history", label: "History" },
   { href: "/docs", label: "Docs" },
+  { href: "/api-docs", label: "API" },
   { href: "/admin-tools", label: "Admin Tools", adminOnly: true },
 ];
 
