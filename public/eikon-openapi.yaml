@@ -351,13 +351,13 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
-  /eikon_search_agent_api_any_country_rapid_search_osm_submit:
+  /eikon_search_agent_api_any_country_rapid_search_o_submit:
     post:
       operationId: submitSearchEurope
       summary: Start a search (Europe)
       description: >
         Starts a search of one European country and returns a job_id. Poll
-        /eikon_search_agent_api_any_country_rapid_search_osm_status for the
+        /eikon_search_agent_api_any_country_rapid_search_o_status for the
         results. Timing is as for the UK and Hong Kong search. Paid, charged when
         the search finishes.
       tags: [Search]
@@ -383,7 +383,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
-  /eikon_search_agent_api_any_country_rapid_search_osm_status:
+  /eikon_search_agent_api_any_country_rapid_search_o_status:
     get:
       operationId: getSearchStatusEurope
       summary: Get a search's status and results (Europe)
@@ -401,7 +401,7 @@ paths:
         "429":
           $ref: "#/components/responses/RateLimited"
 
-  /check_if_eikon_search_agent_api_any_country_rapid_search_osm_job_complete_web:
+  /check_if_eikon_search_agent_api_any_country_rapid_search_o_job_complete_web:
     post:
       operationId: getSearchProgressEurope
       summary: Get a search's progress (Europe)

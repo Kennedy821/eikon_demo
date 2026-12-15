@@ -326,7 +326,7 @@ EOF
 
 Starts a search of one European country for locations matching a description. It works the same way as the [UK and Hong Kong search](#start-a-search-uk-and-hong-kong), but has its own status and progress endpoints.
 
-`POST /eikon_search_agent_api_any_country_rapid_search_osm_submit` · Credits: paid, charged when the search finishes
+`POST /eikon_search_agent_api_any_country_rapid_search_o_submit` · Credits: paid, charged when the search finishes
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
@@ -339,7 +339,7 @@ Starts a search of one European country for locations matching a description. It
 
 **Request**
 ```bash
-curl -s -X POST https://slugai.eikon.ngrok.app/eikon_search_agent_api_any_country_rapid_search_osm_submit \
+curl -s -X POST https://slugai.eikon.ngrok.app/eikon_search_agent_api_any_country_rapid_search_o_submit \
   -H "Content-Type: application/json" \
   -d @- <<EOF
 {
@@ -361,7 +361,7 @@ EOF
 
 Same as the [UK and Hong Kong status endpoint](#get-a-searchs-status-and-results-uk-and-hong-kong), for European searches. It also accepts `POST` with `{"job_id": ...}` in the body.
 
-`GET /eikon_search_agent_api_any_country_rapid_search_osm_status?job_id=<job_id>` · Credits: free
+`GET /eikon_search_agent_api_any_country_rapid_search_o_status?job_id=<job_id>` · Credits: free
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
@@ -369,7 +369,7 @@ Same as the [UK and Hong Kong status endpoint](#get-a-searchs-status-and-results
 
 **Request**
 ```bash
-curl -s "https://slugai.eikon.ngrok.app/eikon_search_agent_api_any_country_rapid_search_osm_status?job_id=14_12_26_10_40_12_9b2e7d14_0a3c_4d61_b8f2_6e1d7c9a3b05"
+curl -s "https://slugai.eikon.ngrok.app/eikon_search_agent_api_any_country_rapid_search_o_status?job_id=14_12_26_10_40_12_9b2e7d14_0a3c_4d61_b8f2_6e1d7c9a3b05"
 ```
 
 **Response**
@@ -382,7 +382,7 @@ Once completed, `result` has the same columns as the UK and Hong Kong results.
 
 Same as the [UK and Hong Kong progress endpoint](#get-a-searchs-progress-uk-and-hong-kong), for European searches.
 
-`POST /check_if_eikon_search_agent_api_any_country_rapid_search_osm_job_complete_web` · Credits: free
+`POST /check_if_eikon_search_agent_api_any_country_rapid_search_o_job_complete_web` · Credits: free
 
 | Parameter | Type | Required | Notes |
 |---|---|---|---|
@@ -391,7 +391,7 @@ Same as the [UK and Hong Kong progress endpoint](#get-a-searchs-progress-uk-and-
 
 **Request**
 ```bash
-curl -s -X POST https://slugai.eikon.ngrok.app/check_if_eikon_search_agent_api_any_country_rapid_search_osm_job_complete_web \
+curl -s -X POST https://slugai.eikon.ngrok.app/check_if_eikon_search_agent_api_any_country_rapid_search_o_job_complete_web \
   -H "Content-Type: application/json" \
   -d @- <<EOF
 {"api_key": "$EIKON_API_KEY", "job_id": "14_12_26_10_40_12_9b2e7d14_0a3c_4d61_b8f2_6e1d7c9a3b05"}

@@ -85,17 +85,17 @@ export const BACKEND = {
   //      poll failure.
   rapidSearchSubmitOsm: {
     base: NGROK_BASE,
-    path: "/eikon_search_agent_api_any_country_rapid_search_osm_submit",
+    path: "/eikon_search_agent_api_any_country_rapid_search_o_submit",
     method: "POST",
   },
   rapidSearchStatusOsm: {
     base: NGROK_BASE,
-    path: "/eikon_search_agent_api_any_country_rapid_search_osm_status",
+    path: "/eikon_search_agent_api_any_country_rapid_search_o_status",
     method: "GET",
   },
   rapidCheckJobCompleteOsm: {
     base: NGROK_BASE,
-    path: "/check_if_eikon_search_agent_api_any_country_rapid_search_osm_job_complete_web",
+    path: "/check_if_eikon_search_agent_api_any_country_rapid_search_o_job_complete_web",
     method: "POST",
   },
 
